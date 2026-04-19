@@ -5,6 +5,7 @@ fun\arman\managers\PluginManager$12$1$1.class
 fun\arman\managers\PluginManager$15.class
 fun\arman\managers\PluginManager$20.class
 fun\arman\features\redlightgreenlight\RedLightGreenLightMode$2.class
+fun\arman\managers\ScoreboardManager$1.class
 fun\arman\managers\PluginManager$17.class
 fun\arman\managers\PluginManager$1.class
 fun\arman\managers\PluginManager$12$1.class
@@ -28,6 +29,7 @@ fun\arman\managers\PluginManager$14.class
 fun\arman\managers\PluginManager$8$1.class
 fun\arman\managers\PluginManager.class
 fun\arman\features\redlightgreenlight\RedLightGreenLightMode.class
+fun\arman\managers\ScoreboardManager.class
 fun\arman\managers\PluginManager$18.class
 fun\arman\commands\SquidGameCommand.class
 fun\arman\managers\PluginManager$12.class
