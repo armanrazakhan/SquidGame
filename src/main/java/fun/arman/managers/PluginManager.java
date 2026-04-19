@@ -212,14 +212,14 @@ public class PluginManager {
             }
 
             if (vote.booleanValue()) {
-                return "&9[YES] " + player.getName();
+                return "&a[YES] &f" + player.getName();
             }
 
-            return "&c[NO] " + player.getName();
+            return "&c[NO] &f" + player.getName();
         }
 
         if (playerIdFeature != null) {
-            return "&d#" + playerIdFeature.getFormattedId(player) + " &f" + player.getName();
+            return "&7[" + playerIdFeature.getFormattedId(player) + "] &f" + player.getName();
         }
 
         return "&f" + player.getName();

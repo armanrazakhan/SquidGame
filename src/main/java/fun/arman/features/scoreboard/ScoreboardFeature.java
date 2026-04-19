@@ -176,22 +176,21 @@ public class ScoreboardFeature {
         PluginManager manager = PluginManager.getInstance();
 
         return new String[] {
+            "&6&m--------------------",
+            "&eName: &f" + player.getName(),
+            "&eID: &f" + playerIdFeature.getFormattedId(player),
             "",
-            "&d&lPLAYER",
-            "&fName &8>> &a" + player.getName(),
-            "&fID &8>> &d" + playerIdFeature.getFormattedId(player),
+            "&eMode: &f" + manager.getDisplayModeName(),
+            "&ePhase: &f" + manager.getDisplayPhaseName(),
+            "&eTime: &f" + manager.getDisplayTimeLeft(),
+            "&eStatus: &f" + manager.getDisplayStatus(player),
             "",
-            "&d&lGAME",
-            "&fMode &8>> &a" + manager.getDisplayModeName(),
-            "&fPhase &8>> &e" + manager.getDisplayPhaseName(),
-            "&fTime &8>> &6" + manager.getDisplayTimeLeft(),
-            "&fStatus &8>> &b" + manager.getDisplayStatus(player),
+            "&eAlive: &f" + manager.getAliveGamePlayers() + "&7/&f" + Bukkit.getOnlinePlayers().size(),
+            "&eRegion: &f" + GameWorldFeature.getRegionName(player.getLocation()),
+            "&ePing: &f" + Utils.formatPing(player),
             "",
-            "&fAlive &8>> &a" + manager.getAliveGamePlayers() + "&7/&f" + Bukkit.getOnlinePlayers().size(),
-            "&fRegion &8>> &a" + GameWorldFeature.getRegionName(player.getLocation()),
-            "&fPing &8>> &a" + Utils.formatPing(player),
-            "",
-            "&d" + getServerIp()
+            "&6&m--------------------",
+            "&eServer: &f" + getServerIp()
         };
     }
 
