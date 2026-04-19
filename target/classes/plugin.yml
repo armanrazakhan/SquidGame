@@ -1,0 +1,16 @@
+main: fun.arman.SquidGame
+version: 1.0.0
+name: SquidGame
+author: ArmanKhan
+api-version: "1.21"
+commands:
+  squidgame:
+    description: Main SquidGame command.
+    usage: /squidgame reload
+    aliases: [sg]
+  sgid:
+    description: Manage SquidGame player IDs.
+    usage: /sgid random
+  spec:
+    description: Spectate an alive player.
+    usage: /spec <player>
