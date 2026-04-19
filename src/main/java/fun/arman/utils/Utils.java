@@ -69,7 +69,8 @@ public class Utils {
             return "";
         }
 
-        return ChatColor.translateAlternateColorCodes('&', toSmallCaps(msg));
+        String colored = ChatColor.translateAlternateColorCodes('&', msg);
+        return toSmallCaps(colored);
     }
 
     public static String toSmallCaps(String text) {
