@@ -76,8 +76,17 @@ public class Utils {
     public static String toSmallCaps(String text) {
         if (text == null) return null;
         StringBuilder sb = new StringBuilder();
-        for (char c : text.toCharArray()) {
-            sb.append(SMALL_CAPS_MAP.getOrDefault(c, c));
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '§') {
+                sb.append(c);
+                if (i + 1 < text.length()) {
+                    sb.append(text.charAt(i + 1));
+                    i++; // skip the color code character
+                }
+            } else {
+                sb.append(SMALL_CAPS_MAP.getOrDefault(c, c));
+            }
         }
         return sb.toString();
     }

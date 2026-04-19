@@ -17,7 +17,7 @@ import org.bukkit.scoreboard.Team;
 public class ScoreboardFeature {
     private static final String OBJECTIVE_NAME = "squidgame";
     private static final String HIDDEN_NAMETAG_TEAM = "sg_hidden_names";
-    private static final String TITLE = "&d&lSquidGame";
+    private static final String TITLE = "&6&lSquidGame";
     private static final long UPDATE_INTERVAL_TICKS = 20L;
     private static final String SERVER_IP_PATH = "server-ip";
     private static final String[] LINE_ENTRIES = {
@@ -177,20 +177,20 @@ public class ScoreboardFeature {
 
         return new String[] {
             "&6&m--------------------",
-            "&eName: &f" + player.getName(),
-            "&eID: &f" + playerIdFeature.getFormattedId(player),
+            "&aName: &f" + player.getName(),
+            "&aID: &f" + playerIdFeature.getFormattedId(player),
             "",
-            "&eMode: &f" + manager.getDisplayModeName(),
-            "&ePhase: &f" + manager.getDisplayPhaseName(),
-            "&eTime: &f" + manager.getDisplayTimeLeft(),
-            "&eStatus: &f" + manager.getDisplayStatus(player),
+            "&aMode: &f" + manager.getDisplayModeName(),
+            "&aPhase: &f" + manager.getDisplayPhaseName(),
+            "&aTime: &f" + manager.getDisplayTimeLeft(),
+            "&aStatus: &f" + manager.getDisplayStatus(player),
             "",
-            "&eAlive: &f" + manager.getAliveGamePlayers() + "&7/&f" + Bukkit.getOnlinePlayers().size(),
-            "&eRegion: &f" + GameWorldFeature.getRegionName(player.getLocation()),
-            "&ePing: &f" + Utils.formatPing(player),
+            "&aAlive: &f" + manager.getAliveGamePlayers() + "&7/&f" + Bukkit.getOnlinePlayers().size(),
+            "&aRegion: &f" + GameWorldFeature.getRegionName(player.getLocation()),
+            "&aPing: &f" + Utils.formatPing(player),
             "",
             "&6&m--------------------",
-            "&eServer: &f" + getServerIp()
+            "&aServer: &f" + getServerIp()
         };
     }
 
