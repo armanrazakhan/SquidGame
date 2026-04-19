@@ -16,14 +16,10 @@ public class GameWorldFeature {
     private static final double REST_ROOM_X = 40.5D;
     private static final double REST_ROOM_Y = 70.0D;
     private static final double REST_ROOM_Z = -44.5D;
-    private static final double HONEYCOMB_X = 118.0D;
-    private static final double HONEYCOMB_Y = 31.0D;
-    private static final double HONEYCOMB_Z = -31.0D;
     private static final String DEFAULT_REGION = "Spawn";
     private static final String UNKNOWN_REGION = "null";
     private static final String REST_ROOM_REGION = "Rest Room";
     private static final String RED_LIGHT_GREEN_LIGHT_REGION = "Red Light Green Light";
-    private static final String HONEYCOMB_REGION = "Shape Cutting Honeycomb";
 
     private final JavaPlugin plugin;
 
@@ -88,10 +84,6 @@ public class GameWorldFeature {
         return new Location(world, REST_ROOM_X, REST_ROOM_Y, REST_ROOM_Z, 0.0F, 0.0F);
     }
 
-    public static Location getHoneycombSpawn(World world) {
-        return new Location(world, HONEYCOMB_X, HONEYCOMB_Y, HONEYCOMB_Z, 0.0F, 0.0F);
-    }
-
     public static String getRegionName(Location location) {
         if (location == null || !isGameWorld(location.getWorld())) {
             return UNKNOWN_REGION;
@@ -101,16 +93,13 @@ public class GameWorldFeature {
             return DEFAULT_REGION;
         }
 
+
         if (isInside(location, 16, 70, -25, 63, 95, -74)) {
             return REST_ROOM_REGION;
         }
 
         if (isInside(location, 55, 113, 37, 170, 92, 5)) {
             return RED_LIGHT_GREEN_LIGHT_REGION;
-        }
-
-        if (isHoneycomb(location)) {
-            return HONEYCOMB_REGION;
         }
 
         return UNKNOWN_REGION;
@@ -126,12 +115,6 @@ public class GameWorldFeature {
         return location != null
             && isGameWorld(location.getWorld())
             && isInside(location, 16, 70, -25, 63, 95, -74);
-    }
-
-    public static boolean isHoneycomb(Location location) {
-        return location != null
-            && isGameWorld(location.getWorld())
-            && isInside(location, 122, 54, -9, 78, 30, -53);
     }
 
     private static boolean isInside(Location location, int x1, int y1, int z1, int x2, int y2, int z2) {
