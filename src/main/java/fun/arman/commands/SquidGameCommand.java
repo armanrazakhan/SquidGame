@@ -49,14 +49,36 @@ public class SquidGameCommand implements CommandExecutor {
             return true;
         }
 
-        if (args.length == 2 && args[0].equalsIgnoreCase("mode") && args[1].equalsIgnoreCase("1")) {
+        if (args.length == 2 && args[0].equalsIgnoreCase("mode")) {
             if (!sender.hasPermission("squidgame.mode")) {
                 sender.sendMessage(Utils.colorize("&cYou do not have permission to use this command."));
                 return true;
             }
 
-            PluginManager.getInstance().startMode(1);
-            sender.sendMessage(Utils.colorize("&aStarted Red Light Green Light."));
+            int mode = parseMode(args[1]);
+            if (mode == -1 || !PluginManager.getInstance().startMode(mode)) {
+                sender.sendMessage(Utils.colorize("&cUse /" + label + " mode 1, /" + label + " mode 2, /" + label + " mode 3, or /" + label + " mode 4."));
+                return true;
+            }
+
+            sender.sendMessage(Utils.colorize("&aStarted " + getModeName(mode) + "."));
+            return true;
+        }
+
+        if (args.length == 2 && args[0].equalsIgnoreCase("gb")) {
+            if (!sender.hasPermission("squidgame.mode")) {
+                sender.sendMessage(Utils.colorize("&cYou do not have permission to use this command."));
+                return true;
+            }
+
+            int survivorCount = parseGlassBridgeSurvivors(args[1]);
+            if (survivorCount == -1) {
+                sender.sendMessage(Utils.colorize("&cUse /" + label + " gb <0-10>. 0 means everyone must pass on their own."));
+                return true;
+            }
+
+            PluginManager.getInstance().setGlassBridgeFinalSafeSurvivors(survivorCount);
+            sender.sendMessage(Utils.colorize("&aGlass Bridge final safe survivor count set to &f" + survivorCount + "&a."));
             return true;
         }
 
@@ -91,8 +113,46 @@ public class SquidGameCommand implements CommandExecutor {
         sender.sendMessage(Utils.colorize("&b/" + label + " reload &7- &fReload config and scoreboard IP."));
         sender.sendMessage(Utils.colorize("&b/" + label + " start &7- &fStart a 15 second Rest Room countdown."));
         sender.sendMessage(Utils.colorize("&b/" + label + " mode 1 &7- &fStart Red Light Green Light."));
+        sender.sendMessage(Utils.colorize("&b/" + label + " mode 2 &7- &fStart Dark Night."));
+        sender.sendMessage(Utils.colorize("&b/" + label + " mode 3 &7- &fStart Honeycomb."));
+        sender.sendMessage(Utils.colorize("&b/" + label + " mode 4 &7- &fStart Glass Bridge."));
+        sender.sendMessage(Utils.colorize("&b/" + label + " gb <0-10> &7- &fSet Glass Bridge final safe count."));
         sender.sendMessage(Utils.colorize("&b/" + label + " vote yes/no &7- &fVote after a game."));
         sender.sendMessage(Utils.colorize("&b/sgid random &7- &fRandomize online player IDs."));
         sender.sendMessage(Utils.colorize("&7&m--------------------"));
+    }
+
+    private int parseMode(String input) {
+        try {
+            int mode = Integer.parseInt(input);
+            return mode >= 1 && mode <= 4 ? mode : -1;
+        } catch (NumberFormatException exception) {
+            return -1;
+        }
+    }
+
+    private int parseGlassBridgeSurvivors(String input) {
+        try {
+            int survivorCount = Integer.parseInt(input);
+            return survivorCount >= 0 && survivorCount <= 10 ? survivorCount : -1;
+        } catch (NumberFormatException exception) {
+            return -1;
+        }
+    }
+
+    private String getModeName(int mode) {
+        if (mode == 1) {
+            return "Red Light Green Light";
+        }
+
+        if (mode == 2) {
+            return "Dark Night";
+        }
+
+        if (mode == 3) {
+            return "Honeycomb";
+        }
+
+        return "Glass Bridge";
     }
 }

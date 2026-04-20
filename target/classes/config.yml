@@ -1,2 +1,16 @@
-# Only this IP is configurable for now.
+server-name: "&c&lSquidGame"
 server-ip: "devtest.arman"
+
+# Glass Bridge safety rule.
+# 0 means players must pass on their own.
+# 1-10 means unsafe glass turns off when this many alive players remain.
+glass-bridge-final-safe-survivors: 2 # Default: 2 i dont prefer to change this
+
+final-fight:
+  teleport-winner-to-spawn: true
+  # Empty means disabled. Example: "lobby"
+  bungee-server: ""
+  # Commands run from console after a winner is chosen.
+  # Available placeholders: {player}, {uuid}
+  reward-commands:
+    - "say {player} won SquidGame"

@@ -11,6 +11,9 @@ commands:
   sgid:
     description: Manage SquidGame player IDs.
     usage: /sgid random
+  mode:
+    description: Start a SquidGame mode directly.
+    usage: /mode <1|2|3|4>
   spec:
     description: Spectate an alive player.
     usage: /spec <player>

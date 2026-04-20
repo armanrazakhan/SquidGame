@@ -19,11 +19,15 @@ public class GameWorldFeature {
     private static final double HONEYCOMB_X = 118.0D;
     private static final double HONEYCOMB_Y = 31.0D;
     private static final double HONEYCOMB_Z = -31.0D;
+    private static final double GLASS_BRIDGE_X = 91.0D;
+    private static final double GLASS_BRIDGE_Y = 37.0D;
+    private static final double GLASS_BRIDGE_Z = 56.0D;
     private static final String DEFAULT_REGION = "Spawn";
     private static final String UNKNOWN_REGION = "null";
     private static final String REST_ROOM_REGION = "Rest Room";
     private static final String RED_LIGHT_GREEN_LIGHT_REGION = "Red Light Green Light";
     private static final String HONEYCOMB_REGION = "Shape Cutting Honeycomb";
+    private static final String GLASS_BRIDGE_REGION = "Glass Bridge";
 
     private final JavaPlugin plugin;
 
@@ -43,6 +47,7 @@ public class GameWorldFeature {
 
         world.setPVP(false);
         world.setGameRule(GameRule.DO_MOB_SPAWNING, false);
+        world.setGameRule(GameRule.ANNOUNCE_ADVANCEMENTS, false);
     }
 
     public void teleportToSpawn(Player player) {
@@ -92,6 +97,10 @@ public class GameWorldFeature {
         return new Location(world, HONEYCOMB_X, HONEYCOMB_Y, HONEYCOMB_Z, 0.0F, 0.0F);
     }
 
+    public static Location getGlassBridgeSpawn(World world) {
+        return new Location(world, GLASS_BRIDGE_X + 0.5D, GLASS_BRIDGE_Y, GLASS_BRIDGE_Z + 0.5D, 0.0F, 0.0F);
+    }
+
     public static String getRegionName(Location location) {
         if (location == null || !isGameWorld(location.getWorld())) {
             return UNKNOWN_REGION;
@@ -113,6 +122,10 @@ public class GameWorldFeature {
             return HONEYCOMB_REGION;
         }
 
+        if (isGlassBridge(location)) {
+            return GLASS_BRIDGE_REGION;
+        }
+
         return UNKNOWN_REGION;
     }
 
@@ -132,6 +145,12 @@ public class GameWorldFeature {
         return location != null
             && isGameWorld(location.getWorld())
             && isInside(location, 122, 54, -9, 78, 30, -53);
+    }
+
+    public static boolean isGlassBridge(Location location) {
+        return location != null
+            && isGameWorld(location.getWorld())
+            && isInside(location, 70, 47, 128, 113, -7, 58);
     }
 
     private static boolean isInside(Location location, int x1, int y1, int z1, int x2, int y2, int z2) {

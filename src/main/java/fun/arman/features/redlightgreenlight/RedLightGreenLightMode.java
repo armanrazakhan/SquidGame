@@ -39,6 +39,7 @@ public class RedLightGreenLightMode implements Listener {
     private final Map<Location, BlockData> barrierBlocks = new HashMap<Location, BlockData>();
     private final Map<UUID, Location> frozenPlayers = new HashMap<UUID, Location>();
     private final Map<UUID, Location> disconnectedAlivePlayers = new HashMap<UUID, Location>();
+    private final Set<UUID> participants = new HashSet<UUID>();
     private final Set<UUID> finishedPlayers = new HashSet<UUID>();
     private final Set<UUID> eliminatedPlayers = new HashSet<UUID>();
     private BukkitTask countdownTask;
@@ -74,6 +75,7 @@ public class RedLightGreenLightMode implements Listener {
         stop();
         active = true;
         redLight = false;
+        participants.clear();
         finishedPlayers.clear();
         eliminatedPlayers.clear();
         disconnectedAlivePlayers.clear();
@@ -85,10 +87,11 @@ public class RedLightGreenLightMode implements Listener {
                 continue;
             }
 
+            participants.add(player.getUniqueId());
             player.setGameMode(GameMode.ADVENTURE);
             if (teleportToRedLightGreenLight) {
                 player.teleport(getStartLocation(world));
-                player.sendMessage(Utils.colorize("&e[SYSTEM] &fPlayers must move forward only when \"&eGreen Light&f\" is called and stop completely when \"&cRed Light&f\" is announced."));
+                player.sendMessage(Utils.colorize("&c[SYSTEM] &fPlayers must move forward only when \"&eGreen Light&f\" is called and stop completely when \"&cRed Light&f\" is announced."));
             } else {
                 player.teleport(GameWorldFeature.getRestRoomSpawn(world));
             }
@@ -103,6 +106,7 @@ public class RedLightGreenLightMode implements Listener {
         removeBarrier();
         active = false;
         redLight = false;
+        participants.clear();
         finishedPlayers.clear();
         eliminatedPlayers.clear();
         disconnectedAlivePlayers.clear();
@@ -148,6 +152,9 @@ public class RedLightGreenLightMode implements Listener {
 
         Player player = event.getPlayer();
         UUID uuid = player.getUniqueId();
+        if (!participants.contains(uuid)) {
+            return;
+        }
 
         if (finishedPlayers.contains(uuid)) {
             Location frozen = frozenPlayers.get(uuid);
@@ -206,14 +213,13 @@ public class RedLightGreenLightMode implements Listener {
             return;
         }
 
-        event.setRespawnLocation(GameWorldFeature.getRestRoomSpawn(world));
+        event.setRespawnLocation(GameWorldFeature.getGameSpawn(world));
         Bukkit.getScheduler().runTaskLater(plugin, new Runnable() {
             @Override
             public void run() {
                 Player player = event.getPlayer();
                 if (player.isOnline()) {
-                    player.setGameMode(GameMode.SPECTATOR);
-                    player.teleport(GameWorldFeature.getRestRoomSpawn(world));
+                    clearAndSendToSpawn(player);
                 }
             }
         }, 1L);
@@ -297,6 +303,7 @@ public class RedLightGreenLightMode implements Listener {
         finishedPlayers.add(uuid);
         frozenPlayers.put(uuid, player.getLocation().clone());
         Utils.sendTitle(player, "&a&lCONGRATS", "&fYou have finished the line!", 10, 60, 10);
+        checkRoundComplete();
     }
 
     private void eliminate(Player player) {
@@ -304,11 +311,23 @@ public class RedLightGreenLightMode implements Listener {
         eliminatedPlayers.add(uuid);
         playEliminationEffect(player.getLocation());
         makeSpectator(player, "You moved on red light.");
+        checkRoundComplete();
+    }
+
+    private void checkRoundComplete() {
+        if (active && finishedPlayers.size() + eliminatedPlayers.size() >= participants.size()) {
+            finishRound();
+        }
     }
 
     private void finishRound() {
+        if (!active) {
+            return;
+        }
+
+        active = false;
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (!finishedPlayers.contains(player.getUniqueId()) && !eliminatedPlayers.contains(player.getUniqueId())) {
+            if (participants.contains(player.getUniqueId()) && !finishedPlayers.contains(player.getUniqueId()) && !eliminatedPlayers.contains(player.getUniqueId())) {
                 eliminate(player);
             }
         }
@@ -364,7 +383,7 @@ public class RedLightGreenLightMode implements Listener {
 
         Location start = getStartLocation(world);
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (!eliminatedPlayers.contains(player.getUniqueId()) && player.getGameMode() != GameMode.SPECTATOR) {
+            if (participants.contains(player.getUniqueId()) && !eliminatedPlayers.contains(player.getUniqueId()) && player.getGameMode() != GameMode.SPECTATOR) {
                 player.teleport(start);
             }
         }
@@ -542,6 +561,7 @@ public class RedLightGreenLightMode implements Listener {
         return active
             && player != null
             && player.isOnline()
+            && participants.contains(player.getUniqueId())
             && GameWorldFeature.isGameWorld(player.getWorld())
             && !finishedPlayers.contains(player.getUniqueId())
             && !eliminatedPlayers.contains(player.getUniqueId())
@@ -560,10 +580,16 @@ public class RedLightGreenLightMode implements Listener {
     }
 
     private void makeSpectator(Player player, String reason) {
-        player.setGameMode(GameMode.SPECTATOR);
-        teleportToRestRoom(player);
+        clearAndSendToSpawn(player);
         Utils.sendTitle(player, "&c&lELIMINATED", "&f" + reason, 10, 50, 10);
-        Utils.sendActionBar(player, "&7Use &b/spec <player> &7or click to spectate alive players.");
+        Utils.sendActionBar(player, "&cEliminated");
+    }
+
+    private void clearAndSendToSpawn(Player player) {
+        player.setGameMode(GameMode.SURVIVAL);
+        player.getInventory().clear();
+        player.getInventory().setArmorContents(null);
+        teleportToSpawn(player);
     }
 
     private void playEliminationEffect(Location location) {

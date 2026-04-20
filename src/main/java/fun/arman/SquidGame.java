@@ -1,6 +1,7 @@
 package fun.arman;
 
 import fun.arman.commands.PlayerIdCommand;
+import fun.arman.commands.ModeCommand;
 import fun.arman.commands.SpectatorCommand;
 import fun.arman.commands.SquidGameCommand;
 import fun.arman.features.gameworld.GameWorldProtectionListener;
@@ -17,18 +18,21 @@ public class SquidGame extends JavaPlugin {
         
         // Initialize managers
         PluginManager.getInstance().initialize(this);
+        getServer().getMessenger().registerOutgoingPluginChannel(this, "BungeeCord");
         
         // Register listeners
         getServer().getPluginManager().registerEvents(new PlayerListener(), this);
         getServer().getPluginManager().registerEvents(new GameWorldProtectionListener(), this);
         getServer().getPluginManager().registerEvents(PluginManager.getInstance().getRedLightGreenLightMode(), this);
+        getServer().getPluginManager().registerEvents(PluginManager.getInstance().getGlassBridgeMode(), this);
 
         // Register commands
         getCommand("squidgame").setExecutor(new SquidGameCommand(this));
+        getCommand("mode").setExecutor(new ModeCommand());
         getCommand("sgid").setExecutor(new PlayerIdCommand());
         getCommand("spec").setExecutor(new SpectatorCommand());
         
-        getLogger().info("SquidGame has been enabled!");
+        sendStartupMessage();
     }
 
     @Override
@@ -48,6 +52,16 @@ public class SquidGame extends JavaPlugin {
         }
 
         reloadConfig();
+    }
+
+    private void sendStartupMessage() {
+        getLogger().info("========================================");
+        getLogger().info(" SquidGame is online.");
+        getLogger().info(" Modes loaded: RLGL, Dark Night, Honeycomb, Glass Bridge, Final Fight");
+        getLogger().info(" Main command: /sg help");
+        getLogger().info(" Direct modes: /mode 1-4");
+        getLogger().info(" The arena is waiting.");
+        getLogger().info("========================================");
     }
     
 }

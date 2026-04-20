@@ -165,6 +165,7 @@ public class ScoreboardFeature {
             team.setOption(Team.Option.NAME_TAG_VISIBILITY, Team.OptionStatus.NEVER);
         }
 
+        team.setAllowFriendlyFire(true);
         for (Player player : Bukkit.getOnlinePlayers()) {
             if (!team.hasEntry(player.getName())) {
                 team.addEntry(player.getName());
