@@ -1,6 +1,6 @@
 # SquidGame
 
-A Paper Minecraft plugin that runs a full Squid Game inspired minigame flow with player IDs, hidden nametags, custom scoreboards, voting, multiple game modes, and a final mounted spear fight.
+A Paper Minecraft plugin that runs a full Squid Game inspired minigame flow with player IDs, hidden nametags, custom scoreboards, voting, multiple game modes, and a final spear fight.
 
 ## Features
 
@@ -9,11 +9,12 @@ A Paper Minecraft plugin that runs a full Squid Game inspired minigame flow with
 - Sidebar scoreboard with mode, phase, timer, status, alive count, region, ping, and server IP.
 - Custom tab list names, header, and footer.
 - Join locking after the game starts, while allowing existing players to rejoin.
+- Vanilla join, quit, and death/kill messages disabled.
 - Spawn, Rest Room, Red Light Green Light, Honeycomb, and Glass Bridge region display.
 - Command blocks disabled.
 - Mob spawning disabled in the game world.
 - Advancement announcements disabled in the game world.
-- Block breaking and placing blocked during the game, while combat modes still use Survival so PVP works.
+- Block breaking, placing, and non-combat PVP are blocked by plugin events while combat modes still use Survival.
 - Configurable server name, server IP, Glass Bridge safety count, rewards, and optional BungeeCord transfer.
 
 ## Game Flow
@@ -28,7 +29,7 @@ A Paper Minecraft plugin that runs a full Squid Game inspired minigame flow with
 8. Survivors vote again.
 9. Glass Bridge starts if the vote passes.
 10. Survivors rest through the night.
-11. The final mounted spear fight begins.
+11. The final spear fight begins.
 12. The winner receives configured rewards and can be sent to spawn or a Bungee server.
 
 ## Modes
@@ -39,7 +40,7 @@ Players run during Green Light and must stop during Red Light. Moving during Red
 
 ### Dark Night
 
-Players receive supplies, darkness is applied, and PVP is enabled for the night fight. Players are placed in Survival so combat works, but block breaking and placing stay blocked. Deaths are counted and announced, then defeated players respawn at spawn with inventory, armor, and effects cleared.
+Players receive supplies, darkness is applied, and player combat is enabled for the night fight. Players are kept in Survival so combat works, but block breaking, placing, and non-combat PVP stay blocked by events. Deaths are counted and announced, then defeated players respawn at spawn with inventory, armor, and effects cleared.
 
 ### Honeycomb
 
@@ -47,11 +48,11 @@ Players memorize a random pattern, then recreate it in a GUI. Wrong clicks reduc
 
 ### Glass Bridge
 
-Each bridge row has a safe side and unsafe side. Unsafe glass breaks and eliminates the player. Broken glass regenerates when the mode completes or resets. The final-safe count can be configured. Players receive Night Vision and Jump Boost II during the bridge.
+Each bridge row has a safe side and unsafe side. Unsafe glass breaks and eliminates the player. Broken glass regenerates when the mode completes or resets. The final-safe count can be configured. Players receive Night Vision and Jump Boost II during the bridge, and Jump Boost is removed when they leave the bridge.
 
 ### Final Fight
 
-The last finalists are mounted on tamed saddled horses, given diamond gear, frozen during the intro, then released for a thunderstorm spear fight. Combat uses Survival mode with block protection still active. Horse hitbox damage is redirected to the mounted rider so mounted spear hits count correctly. The winner receives rewards from config.
+The last finalists are mounted on tamed saddled horses during the intro, given diamond gear, then released for a thunderstorm spear fight. At `FIGHTTTTTTT`, horses are removed so players hit each other directly. Finalists stay in Survival mode, while block protection stays active through cancelled block events. The winner receives rewards from config.
 
 Final Fight loadout:
 
@@ -60,8 +61,9 @@ Final Fight loadout:
 - Spear enchantments:
   - Sharpness II
   - Lunge III / Wind Burst III where supported by the server API
-- Tamed saddled horse for each finalist.
-- Active-fight dismounting is blocked.
+- Tamed saddled horse for each finalist during the intro.
+- Horses are removed at fight start so players hit each other directly.
+- Any leftover Final Fight horses are cleaned up after the fight.
 
 ## Commands
 
@@ -75,6 +77,9 @@ Final Fight loadout:
 | `/sg mode 3` or `/mode 3` | Starts Honeycomb directly. |
 | `/sg mode 4` or `/mode 4` | Starts Glass Bridge directly. |
 | `/sg gb <0-10>` | Sets the Glass Bridge final-safe survivor count. |
+| `/sg pvpdebug` | Toggles PVP hit diagnostics for troubleshooting combat. |
+| `/sg pvpstatus` | Shows current PVP state without needing to hit a player. |
+| `/sg pvpon` | Forces the game world PVP flag on and reports whether Bukkit accepted it. |
 | `/sg vote yes` | Votes yes during a continue vote. |
 | `/sg vote no` | Votes no during a continue vote. |
 | `/sgid random` | Randomizes online player IDs. |

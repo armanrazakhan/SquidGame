@@ -6,6 +6,7 @@ This file tracks bugs and behavior fixes made during development.
 
 - Disabled vanilla join messages.
 - Disabled vanilla quit messages.
+- Disabled vanilla death/kill messages.
 - Blocked new players from joining after `/sg start`, while allowing existing game players to rejoin.
 - Fixed `/sg start` so it waits 15 seconds before teleporting players to the Rest Room.
 - Fixed `/sg start` so it does not instantly start Red Light Green Light.
@@ -18,6 +19,7 @@ This file tracks bugs and behavior fixes made during development.
 - Fixed Dark Night scoreboard state by tracking preparing and active PVP phases separately.
 - Fixed Dark Night combat by switching players to Survival during the fight while block protection remains active.
 - Confirmed block break/place protection remains active while Dark Night and Final Fight use Survival for combat.
+- Removed the hardcoded `BrokenHearts` build/PVP protection bypass.
 - Added lightning effects for Dark Night deaths.
 - Fixed Honeycomb so each round gets a fresh random pattern, and the preview/game GUI share the same pattern.
 - Fixed Honeycomb mistake tracking and elimination behavior.
@@ -31,6 +33,7 @@ This file tracks bugs and behavior fixes made during development.
 - Fixed Glass Bridge final-safe fall/void behavior so protected finalists are sent to Rest Room instead of dying.
 - Added Night Vision for players entering Glass Bridge.
 - Added Jump Boost II for players entering or rejoining Glass Bridge.
+- Removed Jump Boost when players leave Glass Bridge or when the mode completes/stops.
 - Documented Glass Bridge Night Vision and Jump Boost II behavior in README and developer guide.
 - Added lightning/effects for Glass Bridge eliminations and deaths.
 - Changed eliminated Glass Bridge players to Survival at spawn with inventory and armor cleared.
@@ -41,10 +44,21 @@ This file tracks bugs and behavior fixes made during development.
 - Fixed Final Fight combat by switching finalists to Survival while keeping block break/place protection active.
 - Added an extra Survival-mode enforcement when Final Fight releases players at `FIGHTTTTTTT`.
 - Fixed combat damage handling so Dark Night and Final Fight explicitly allow melee and projectile/trident PVP.
-- Fixed mounted Final Fight hits by redirecting damage from the horse hitbox to the rider and forcing combat damage uncancelled during active PVP phases.
-- Stabilized Final Fight horse combat by blocking active-fight dismounts and adding a short cooldown to horse-hit damage redirects.
+- Reverted Dark Night and Final Fight combat back to vanilla player-vs-player damage while keeping Survival enforcement and block break/place cancellation.
+- Added combat gamemode enforcement so active Dark Night and Final Fight participants are forced back to Survival while block break/place stays event-cancelled.
+- Added `/sg pvpdebug` to show combat state, world PVP, gamemodes, damage, and cancellation state when a PVP hit is processed.
+- Added `/sg pvpstatus` to show combat state without needing a hit event.
+- Added `/sg pvpon` to directly force the game world PVP flag on and report whether Bukkit accepted it.
+- Re-enforced the game-world PVP flag every Dark Night combat tick.
+- Added a dedicated every-tick combat PVP enforcer for Dark Night and Final Fight.
+- Changed PVP protection method: world PVP stays enabled and the plugin blocks non-combat PVP through damage event cancellation.
+- Added fallback active-combat damage if the server/world PVP flag still reports disabled.
+- Removed Final Fight horses at `FIGHTTTTTTT` so player hits target the other player instead of the horse.
+- Re-enforced the game-world PVP flag when combat damage events are processed.
+- Strengthened Final Fight horse cleanup so leftover named fight horses are also despawned after combat cleanup/direct mode reset/shutdown.
+- Added automatic dropped item cleanup in the game world every 15 seconds.
 - Fixed Dark Night and Final Fight death respawns so defeated players are forced to Survival at spawn with inventory, armor, and potion effects cleared.
-- Documented Final Fight horse hitbox redirection, dismount blocking, and death cleanup behavior.
+- Documented Final Fight vanilla PVP, horse removal at fight start, and death cleanup behavior.
 - Enabled friendly fire on the hidden-nametag scoreboard team so scoreboard teams cannot block PVP.
 - Added Final Fight horses, gear, intro countdown, PVP enabling, weather, music, commentary, win messages, rewards, spawn teleport, and optional Bungee transfer.
 - Cleared the winner's inventory and armor after Final Fight ends.

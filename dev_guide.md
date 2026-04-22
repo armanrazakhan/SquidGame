@@ -49,12 +49,19 @@ Responsibilities:
   - Post-honeycomb vote and next countdown
   - Glass Bridge phase
   - Post-Glass Bridge night/rest sequence
-  - Final mounted spear fight
+  - Final spear fight
   - Winner reward/teleport/Bungee handoff
 - Handles vote GUI clicks.
 - Tracks vote state and majority results.
 - Tracks night PVP deaths.
 - Tracks post-death respawn cleanup for Dark Night and Final Fight deaths.
+- Forces active Dark Night and Final Fight combat participants back to Survival when combat starts, during combat ticks, and when damage is processed.
+- Runs an every-tick combat PVP enforcer while Dark Night or Final Fight combat is active.
+- Uses event-based PVP protection: combat hits are allowed during Dark Night/Final Fight and cancelled outside those phases.
+- Applies fallback combat damage if the server/world still reports PVP disabled during an active combat hit.
+- Provides `/sg pvpdebug` diagnostics for combat hit state when troubleshooting PVP.
+- Provides `/sg pvpstatus` diagnostics for combat state without needing a hit event.
+- Removes dropped item entities from the game world every 15 seconds.
 - Tracks Dark Night preparing/PVP state for scoreboard display.
 - Plays lightning effects when Dark Night deaths are recorded.
 - Tracks honeycomb state:
@@ -81,18 +88,20 @@ Responsibilities:
   - Timer
   - Player status
   - Alive count
-- Temporarily enables world PVP during Dark Night only.
+- Keeps world PVP enabled and uses event cancellation to block non-combat PVP outside active combat phases.
 - Delegates Glass Bridge movement, elimination, rejoin, and status to `GlassBridgeMode`.
 - Runs the final fight setup:
   - 11 second countdown after the Glass Bridge morning dialogue
-  - Mounts the final two players on tamed saddled horses
+  - Mounts the final two players on tamed saddled horses during the intro
   - Gives final fight armor and spear
   - Uses Survival mode during Dark Night and Final Fight combat so attacks work
   - Keeps block break/place protection active while combat players are in Survival
+  - Re-applies Survival during combat if another phase or plugin changes a combat player to Adventure
   - Freezes players/horses until the fight countdown ends
   - Enables PVP only during the final fight
-  - Redirects Final Fight horse hitbox damage to the mounted rider
-  - Uses a short redirect cooldown so horse hitbox events do not double-apply damage
+  - Removes Final Fight horses at `FIGHTTTTTTT` so players hit each other directly
+  - Cleans up any leftover named Final Fight horses during fight cleanup, direct mode reset, and shutdown
+  - Uses normal vanilla player-vs-player damage during the fight
   - Runs fight commentary/music and storm/night ambience
   - Handles winner rewards and optional Bungee transfer
 
@@ -118,10 +127,11 @@ Responsibilities:
 - Blocks new players from joining after the game starts, while allowing existing game players to rejoin.
 - Disables the vanilla join message.
 - Disables the vanilla quit message.
+- Disables vanilla death/kill messages.
 - Sends joins/quits into `PluginManager`.
 - Sends inventory clicks into `PluginManager` for vote and honeycomb GUIs.
 - Sends deaths into `PluginManager` for Dark Night death tracking.
-- Sends movement/dismount events into `PluginManager` so final fight finalists stay frozen before combat starts and mounted during combat.
+- Sends movement/dismount events into `PluginManager` so final fight finalists stay mounted before combat starts.
 - Forces respawn location to the game spawn when available.
 - Lets `PluginManager` apply post-respawn cleanup for Dark Night and Final Fight deaths.
 - Refreshes the player's ID nametag after respawn.
@@ -132,11 +142,10 @@ Protects the game world from unwanted edits and damage.
 
 Responsibilities:
 
-- Cancels block break/place in the game world unless the bypass player is `BrokenHearts`.
-- Cancels player-vs-player damage in the game world except during Dark Night PVP.
-- Allows player-vs-player damage during Dark Night and Final Fight only.
-- Forces combat damage uncancelled during active Dark Night and Final Fight windows.
-- Redirects Final Fight horse hitbox damage to the mounted rider during active combat.
+- Cancels block break/place in the game world for every player.
+- Cancels player-vs-player damage in the game world outside active combat phases.
+- Allows player-vs-player damage during Dark Night and Final Fight.
+- Applies fallback damage during active combat if the server/world PVP flag refuses to enable.
 - Cancels non-custom creature spawns in the game world.
 - Cancels command block placement, command block execution, and command minecart spawning/execution.
 
@@ -166,6 +175,12 @@ Subcommands:
   - Sets the Glass Bridge final-safe survivor count in `config.yml`.
   - `0` means every player must pass on their own.
   - `1-10` means unsafe glass turns off when that many alive players remain.
+- `/sg pvpdebug`
+  - Toggles PVP hit diagnostics for troubleshooting Dark Night and Final Fight combat.
+- `/sg pvpstatus`
+  - Shows current mode, phase, world PVP, combat flags, gamemodes, and participant state.
+- `/sg pvpon`
+  - Forces the game world PVP flag on and reports whether Bukkit accepted the value.
 - `/sg vote yes`
   - Votes yes during an active vote.
 - `/sg vote no`
@@ -332,6 +347,7 @@ Responsibilities:
 - If final-safe is active, players who fall/void are completed and sent to the Rest Room instead of dying.
 - Ignores eliminated players for bridge checks.
 - Gives participants Night Vision and Jump Boost II when the mode starts or when alive players rejoin.
+- Removes Jump Boost when players leave Glass Bridge or when the mode completes/stops.
 - Plays lightning/effects when a participant is eliminated or dies during the mode.
 - Handles rejoin during active Glass Bridge:
   - Alive players return to their previous Glass Bridge location when possible.
@@ -470,11 +486,11 @@ Current code does not actively load this file.
     - Finalist 1 teleports to `85.5 92 20.5`, facing east.
     - Finalist 2 teleports to `101.5 92 20.5`, facing west.
     - Each finalist receives full Protection II diamond armor and a named Diamond Spear.
-    - Each finalist is mounted on a tamed saddled horse.
+    - Each finalist is mounted on a tamed saddled horse during the intro.
     - Players and horses are frozen through the intro dialogue and 5 second countdown.
     - PVP turns on at `FIGHTTTTTTT`.
-    - Finalists stay mounted during active combat.
-    - Horse hitbox hits are redirected to the mounted rider.
+    - Horses are removed at fight start so finalists fight on foot.
+    - Player-vs-player hits use normal vanilla damage.
     - Weather becomes thunderstorm and time becomes night.
     - Commentary/music runs during combat.
     - On death, 100 lightning effects strike around the survivor.

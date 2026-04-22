@@ -194,6 +194,7 @@ public class RedLightGreenLightMode implements Listener {
 
     @EventHandler
     public void onDeath(PlayerDeathEvent event) {
+        event.setDeathMessage(null);
         Player player = event.getEntity();
         if (!active || !GameWorldFeature.isGameWorld(player.getWorld())) {
             return;

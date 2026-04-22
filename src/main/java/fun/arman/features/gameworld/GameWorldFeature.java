@@ -45,7 +45,7 @@ public class GameWorldFeature {
             return;
         }
 
-        world.setPVP(false);
+        world.setPVP(true);
         world.setGameRule(GameRule.DO_MOB_SPAWNING, false);
         world.setGameRule(GameRule.ANNOUNCE_ADVANCEMENTS, false);
     }

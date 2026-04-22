@@ -6,6 +6,7 @@ fun\arman\managers\PluginManager$20.class
 fun\arman\managers\PluginManager$17.class
 fun\arman\managers\PluginManager$1.class
 fun\arman\managers\PluginManager$30.class
+fun\arman\managers\PluginManager$33.class
 fun\arman\features\redlightgreenlight\RedLightGreenLightMode$4.class
 fun\arman\commands\ModeCommand.class
 fun\arman\managers\PluginManager$13.class
@@ -23,6 +24,7 @@ fun\arman\managers\PluginManager$13$1$1.class
 fun\arman\managers\PluginManager$18.class
 fun\arman\features\glassbridge\GlassBridgeMode.class
 fun\arman\managers\PluginManager$12.class
+fun\arman\managers\PluginManager$32.class
 fun\arman\features\scoreboard\ScoreboardFeature.class
 fun\arman\managers\PluginManager$27.class
 fun\arman\managers\PluginManager$4.class
@@ -50,6 +52,7 @@ fun\arman\managers\PluginManager$2.class
 fun\arman\managers\PluginManager$9.class
 fun\arman\managers\PluginManager$14.class
 fun\arman\managers\PluginManager.class
+fun\arman\managers\PluginManager$34.class
 fun\arman\commands\SquidGameCommand.class
 fun\arman\managers\PluginManager$28.class
 fun\arman\managers\PluginManager$22.class

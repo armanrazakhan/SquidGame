@@ -31,6 +31,7 @@ import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Horse;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.event.entity.EntityDismountEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
@@ -72,6 +73,7 @@ public class PluginManager {
     private static final String FINAL_FIGHT_TELEPORT_SPAWN_PATH = "final-fight.teleport-winner-to-spawn";
     private static final String SERVER_NAME_PATH = "server-name";
     private static final String SERVER_IP_PATH = "server-ip";
+    private static final String FINAL_FIGHT_HORSE_NAME = "&cFinal Fight Horse";
     private static final int FINAL_FIGHT_START_COUNTDOWN_SECONDS = 11;
     private static final String[] REST_ROOM_GUARD_LINES = {
         "&c[SYSTEM] &fPlayers must compete in a series of games.",
@@ -146,6 +148,8 @@ public class PluginManager {
     private BukkitTask finalFightTask;
     private BukkitTask finalFightCommentaryTask;
     private BukkitTask finalFightMusicTask;
+    private BukkitTask droppedItemCleanupTask;
+    private BukkitTask combatPvpTask;
     private boolean gameStarted;
     private boolean continueVoteActive;
     private boolean nightPvpActive;
@@ -153,13 +157,13 @@ public class PluginManager {
     private boolean honeycombActive;
     private boolean finalFightPreparing;
     private boolean finalFightPvpActive;
+    private boolean pvpDebug;
     private int voteStage;
     private int finalFightCommentaryIndex;
     private String displayTimeLeft = "--";
     private final Map<UUID, Horse> finalFightHorses = new HashMap<UUID, Horse>();
     private final Set<UUID> finalFightPlayers = new HashSet<UUID>();
     private final Set<UUID> spawnCleanupAfterRespawn = new HashSet<UUID>();
-    private final Map<String, Long> finalFightHorseRedirectTimes = new HashMap<String, Long>();
     
     public static PluginManager getInstance() {
         if (instance == null) {
@@ -178,11 +182,14 @@ public class PluginManager {
         glassBridgeMode = new GlassBridgeMode(plugin);
         scoreboardFeature = new ScoreboardFeature(plugin, playerIdFeature);
         scoreboardFeature.start();
+        startDroppedItemCleanup();
     }
 
     public void shutdown() {
         cancelStartTask();
         cancelSleepTask();
+        cancelDroppedItemCleanup();
+        cancelCombatPvpTask();
         stopFinalFightTasks();
         removeFinalFightHorses();
         gameStarted = false;
@@ -192,13 +199,13 @@ public class PluginManager {
         honeycombActive = false;
         finalFightPreparing = false;
         finalFightPvpActive = false;
+        pvpDebug = false;
         voteStage = 0;
         finalFightCommentaryIndex = 0;
         gamePlayers.clear();
         continueVotes.clear();
         finalFightPlayers.clear();
         spawnCleanupAfterRespawn.clear();
-        finalFightHorseRedirectTimes.clear();
         nightEliminatedPlayers.clear();
         honeycombMistakes.clear();
         honeycombCorrectSlots.clear();
@@ -785,67 +792,56 @@ public class PluginManager {
         return nightPvpActive || finalFightPvpActive;
     }
 
+    public void ensureCombatWorldPvp() {
+        if (isCombatPvpActive()) {
+            setGameWorldPvp(true);
+        }
+    }
+
+    public boolean forceGameWorldPvp(boolean enabled) {
+        setGameWorldPvp(enabled);
+        World world = Bukkit.getWorld(GameWorldFeature.WORLD_NAME);
+        return world != null && world.getPVP() == enabled;
+    }
+
+    public boolean isPvpDebugEnabled() {
+        return pvpDebug;
+    }
+
+    public boolean togglePvpDebug() {
+        pvpDebug = !pvpDebug;
+        return pvpDebug;
+    }
+
+    public boolean isNightPreparing() {
+        return nightPreparing;
+    }
+
+    public boolean isFinalFightPreparing() {
+        return finalFightPreparing;
+    }
+
     public boolean isFinalFightParticipant(Player player) {
         return player != null && finalFightPlayers.contains(player.getUniqueId());
     }
 
-    public boolean isFinalFightHorse(Entity entity) {
-        return getFinalFightHorse(entity) != null;
-    }
-
-    public void damageFinalFightRider(Entity horseEntity, Player damager, double damage) {
-        if (!finalFightPvpActive || !isFinalFightParticipant(damager)) {
-            return;
+    public boolean isCombatParticipant(Player player) {
+        if (player == null) {
+            return false;
         }
 
-        Horse horse = getFinalFightHorse(horseEntity);
-        if (horse == null) {
-            return;
+        UUID uniqueId = player.getUniqueId();
+        if (finalFightPvpActive) {
+            return finalFightPlayers.contains(uniqueId);
         }
 
-        for (Entity passenger : horse.getPassengers()) {
-            if (passenger instanceof Player) {
-                Player target = (Player) passenger;
-                if (!target.getUniqueId().equals(damager.getUniqueId()) && isFinalFightParticipant(target)) {
-                    if (isFinalFightHorseRedirectCoolingDown(horse, damager, target)) {
-                        return;
-                    }
+        return nightPvpActive && gamePlayers.contains(uniqueId) && !nightEliminatedPlayers.contains(uniqueId);
+    }
 
-                    markFinalFightHorseRedirect(horse, damager, target);
-                    target.damage(Math.max(1.0D, damage), damager);
-                    return;
-                }
-            }
+    public void ensureCombatSurvival(Player player) {
+        if (isCombatParticipant(player) && player.getGameMode() != GameMode.SURVIVAL) {
+            player.setGameMode(GameMode.SURVIVAL);
         }
-    }
-
-    private Horse getFinalFightHorse(Entity entity) {
-        if (entity == null) {
-            return null;
-        }
-
-        UUID entityId = entity.getUniqueId();
-        for (Horse horse : finalFightHorses.values()) {
-            if (horse != null && !horse.isDead() && horse.getUniqueId().equals(entityId)) {
-                return horse;
-            }
-        }
-
-        return null;
-    }
-
-    private boolean isFinalFightHorseRedirectCoolingDown(Horse horse, Player damager, Player target) {
-        String key = getFinalFightHorseRedirectKey(horse, damager, target);
-        Long lastRedirect = finalFightHorseRedirectTimes.get(key);
-        return lastRedirect != null && System.currentTimeMillis() - lastRedirect.longValue() < 350L;
-    }
-
-    private void markFinalFightHorseRedirect(Horse horse, Player damager, Player target) {
-        finalFightHorseRedirectTimes.put(getFinalFightHorseRedirectKey(horse, damager, target), Long.valueOf(System.currentTimeMillis()));
-    }
-
-    private String getFinalFightHorseRedirectKey(Horse horse, Player damager, Player target) {
-        return horse.getUniqueId().toString() + ":" + damager.getUniqueId().toString() + ":" + target.getUniqueId().toString();
     }
 
     private void resetPlayerAtSpawn(Player player) {
@@ -1100,6 +1096,7 @@ public class PluginManager {
         displayTimeLeft = NIGHT_PVP_SECONDS + "s";
         nightEliminatedPlayers.clear();
         setGameWorldPvp(true);
+        startCombatPvpEnforcer();
 
         for (Player player : Bukkit.getOnlinePlayers()) {
             if (gamePlayers.contains(player.getUniqueId())) {
@@ -1121,6 +1118,8 @@ public class PluginManager {
                 }
 
                 displayTimeLeft = secondsLeft + "s";
+                setGameWorldPvp(true);
+                enforceCombatParticipantsSurvival();
                 sendGameActionBar("&cNight fight: &f" + secondsLeft + "s");
                 secondsLeft--;
             }
@@ -1130,6 +1129,7 @@ public class PluginManager {
     private void finishNightPvp() {
         nightPreparing = false;
         nightPvpActive = false;
+        cancelCombatPvpTask();
         setGameWorldPvp(false);
         sendGameMessage("&c[SYSTEM] &fSTOP!");
         Bukkit.getScheduler().runTaskLater(gameWorldFeature.getPlugin(), new Runnable() {
@@ -1701,7 +1701,7 @@ public class PluginManager {
         horse.setAdult();
         horse.setAI(false);
         horse.setInvulnerable(true);
-        horse.setCustomName(Utils.colorize("&cFinal Fight Horse"));
+        horse.setCustomName(Utils.colorize(FINAL_FIGHT_HORSE_NAME));
         horse.setCustomNameVisible(false);
         if (horse.getAttribute(Attribute.MAX_HEALTH) != null) {
             horse.getAttribute(Attribute.MAX_HEALTH).setBaseValue(40.0D);
@@ -1790,14 +1790,10 @@ public class PluginManager {
         finalFightPreparing = false;
         finalFightPvpActive = true;
         setGameWorldPvp(true);
+        startCombatPvpEnforcer();
         displayTimeLeft = "--";
 
-        for (Horse horse : finalFightHorses.values()) {
-            if (horse != null && !horse.isDead()) {
-                horse.setInvulnerable(false);
-                horse.setAI(true);
-            }
-        }
+        removeFinalFightHorses();
 
         for (Player player : Bukkit.getOnlinePlayers()) {
             if (finalFightPlayers.contains(player.getUniqueId())) {
@@ -1807,7 +1803,32 @@ public class PluginManager {
 
         startFinalFightCommentary();
         startFinalFightMusic();
+        startFinalFightSurvivalEnforcer();
         refreshScoreboard();
+    }
+
+    private void startFinalFightSurvivalEnforcer() {
+        if (finalFightTask != null) {
+            finalFightTask.cancel();
+        }
+
+        finalFightTask = Bukkit.getScheduler().runTaskTimer(gameWorldFeature.getPlugin(), new Runnable() {
+            @Override
+            public void run() {
+                if (!finalFightPvpActive) {
+                    return;
+                }
+
+                setGameWorldPvp(true);
+                enforceCombatParticipantsSurvival();
+            }
+        }, 0L, 20L);
+    }
+
+    private void enforceCombatParticipantsSurvival() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            ensureCombatSurvival(player);
+        }
     }
 
     private void startFinalFightCommentary() {
@@ -1855,6 +1876,7 @@ public class PluginManager {
 
         finalFightPvpActive = false;
         finalFightPreparing = false;
+        cancelCombatPvpTask();
         finalFightPlayers.remove(defeated.getUniqueId());
         Player winner = getFinalFightWinner();
         if (winner == null) {
@@ -1875,6 +1897,7 @@ public class PluginManager {
     private void finishFinalFight(Player winner) {
         finalFightPvpActive = false;
         finalFightPreparing = false;
+        cancelCombatPvpTask();
         finalFightPlayers.clear();
         finalFightPlayers.add(winner.getUniqueId());
         cleanupFinalFightArena(winner);
@@ -1914,8 +1937,8 @@ public class PluginManager {
 
     private void cleanupFinalFightArena(Player winner) {
         stopFinalFightTasks();
+        cancelCombatPvpTask();
         removeFinalFightHorses();
-        finalFightHorseRedirectTimes.clear();
         setGameWorldPvp(false);
 
         World world = Bukkit.getWorld(GameWorldFeature.WORLD_NAME);
@@ -2003,7 +2026,7 @@ public class PluginManager {
     }
 
     public void handleDismount(EntityDismountEvent event) {
-        if ((!finalFightPreparing && !finalFightPvpActive) || !(event.getEntity() instanceof Player)) {
+        if (!finalFightPreparing || !(event.getEntity() instanceof Player)) {
             return;
         }
 
@@ -2075,6 +2098,25 @@ public class PluginManager {
         }
 
         finalFightHorses.clear();
+
+        World world = Bukkit.getWorld(GameWorldFeature.WORLD_NAME);
+        if (world == null) {
+            return;
+        }
+
+        for (Horse horse : world.getEntitiesByClass(Horse.class)) {
+            if (isNamedFinalFightHorse(horse)) {
+                horse.remove();
+            }
+        }
+    }
+
+    private boolean isNamedFinalFightHorse(Horse horse) {
+        if (horse == null || horse.getCustomName() == null) {
+            return false;
+        }
+
+        return ChatColor.stripColor(horse.getCustomName()).equalsIgnoreCase(ChatColor.stripColor(Utils.colorize(FINAL_FIGHT_HORSE_NAME)));
     }
 
     private void playDeathEffect(Location location) {
@@ -2089,7 +2131,8 @@ public class PluginManager {
     private void setGameWorldPvp(boolean enabled) {
         World world = Bukkit.getWorld(GameWorldFeature.WORLD_NAME);
         if (world != null) {
-            world.setPVP(enabled);
+            // Keep world PVP enabled. Game protection is handled by EntityDamageByEntityEvent.
+            world.setPVP(true);
         }
     }
 
@@ -2104,6 +2147,65 @@ public class PluginManager {
         if (sleepTask != null) {
             sleepTask.cancel();
             sleepTask = null;
+        }
+    }
+
+    private void startDroppedItemCleanup() {
+        cancelDroppedItemCleanup();
+        if (gameWorldFeature == null) {
+            return;
+        }
+
+        droppedItemCleanupTask = Bukkit.getScheduler().runTaskTimer(gameWorldFeature.getPlugin(), new Runnable() {
+            @Override
+            public void run() {
+                removeDroppedItems();
+            }
+        }, 300L, 300L);
+    }
+
+    private void cancelDroppedItemCleanup() {
+        if (droppedItemCleanupTask != null) {
+            droppedItemCleanupTask.cancel();
+            droppedItemCleanupTask = null;
+        }
+    }
+
+    private void startCombatPvpEnforcer() {
+        cancelCombatPvpTask();
+        if (gameWorldFeature == null) {
+            return;
+        }
+
+        combatPvpTask = Bukkit.getScheduler().runTaskTimer(gameWorldFeature.getPlugin(), new Runnable() {
+            @Override
+            public void run() {
+                if (!isCombatPvpActive()) {
+                    cancelCombatPvpTask();
+                    return;
+                }
+
+                setGameWorldPvp(true);
+                enforceCombatParticipantsSurvival();
+            }
+        }, 0L, 1L);
+    }
+
+    private void cancelCombatPvpTask() {
+        if (combatPvpTask != null) {
+            combatPvpTask.cancel();
+            combatPvpTask = null;
+        }
+    }
+
+    private void removeDroppedItems() {
+        World world = Bukkit.getWorld(GameWorldFeature.WORLD_NAME);
+        if (world == null) {
+            return;
+        }
+
+        for (Item item : world.getEntitiesByClass(Item.class)) {
+            item.remove();
         }
     }
 

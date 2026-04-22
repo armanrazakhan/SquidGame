@@ -100,6 +100,7 @@ public class GlassBridgeMode implements Listener {
         }
 
         restoreBrokenGlass();
+        clearBridgeEffects();
         active = false;
         finalSafe = false;
         participants.clear();
@@ -241,6 +242,7 @@ public class GlassBridgeMode implements Listener {
 
     @EventHandler
     public void onDeath(PlayerDeathEvent event) {
+        event.setDeathMessage(null);
         Player player = event.getEntity();
         if (!active || !isAliveParticipant(player)) {
             return;
@@ -370,6 +372,7 @@ public class GlassBridgeMode implements Listener {
         }
 
         active = false;
+        clearBridgeEffects();
         PluginManager.getInstance().handleGlassBridgeComplete(new HashSet<UUID>(completedPlayers), eliminatedPlayers.size());
         restoreBrokenGlass();
     }
@@ -501,6 +504,7 @@ public class GlassBridgeMode implements Listener {
     private void clearAndSendToSpawn(Player player) {
         World world = Bukkit.getWorld(GameWorldFeature.WORLD_NAME);
         player.setGameMode(GameMode.SURVIVAL);
+        clearBridgeEffects(player);
         player.getInventory().clear();
         player.getInventory().setArmorContents(null);
         if (world != null) {
@@ -510,9 +514,22 @@ public class GlassBridgeMode implements Listener {
 
     private void teleportToRestRoom(Player player) {
         World world = Bukkit.getWorld(GameWorldFeature.WORLD_NAME);
+        clearBridgeEffects(player);
         if (world != null) {
             player.teleport(GameWorldFeature.getRestRoomSpawn(world));
         }
+    }
+
+    private void clearBridgeEffects() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (participants.contains(player.getUniqueId())) {
+                clearBridgeEffects(player);
+            }
+        }
+    }
+
+    private void clearBridgeEffects(Player player) {
+        player.removePotionEffect(PotionEffectType.JUMP_BOOST);
     }
 
     private void sendParticipantsMessage(String message) {

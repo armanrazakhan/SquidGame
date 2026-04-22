@@ -40,6 +40,7 @@ public class PlayerListener implements Listener {
 
     @EventHandler
     public void onPlayerDeath(PlayerDeathEvent event) {
+        event.setDeathMessage(null);
         PluginManager.getInstance().handleDeath(event);
     }
 
