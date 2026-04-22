@@ -1,6 +1,7 @@
 package fun.arman;
 
 import fun.arman.commands.PlayerIdCommand;
+import fun.arman.commands.HealCommand;
 import fun.arman.commands.ModeCommand;
 import fun.arman.commands.SpectatorCommand;
 import fun.arman.commands.SquidGameCommand;
@@ -31,6 +32,7 @@ public class SquidGame extends JavaPlugin {
         getCommand("mode").setExecutor(new ModeCommand());
         getCommand("sgid").setExecutor(new PlayerIdCommand());
         getCommand("spec").setExecutor(new SpectatorCommand());
+        getCommand("heal").setExecutor(new HealCommand());
         
         sendStartupMessage();
     }

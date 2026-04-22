@@ -17,3 +17,6 @@ commands:
   spec:
     description: Spectate an alive player.
     usage: /spec <player>
+  heal:
+    description: Heal yourself or another player.
+    usage: /heal [player]

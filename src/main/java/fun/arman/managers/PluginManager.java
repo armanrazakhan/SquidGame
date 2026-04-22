@@ -11,12 +11,14 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Color;
@@ -33,6 +35,7 @@ import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Horse;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Zombie;
 import org.bukkit.event.entity.EntityDismountEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryType;
@@ -49,6 +52,23 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
 public class PluginManager {
+    private enum HoneycombShape {
+        CIRCLE("Circle", Material.LIGHT_BLUE_STAINED_GLASS_PANE, new int[] { 3, 4, 5, 11, 14, 21, 22, 23 }),
+        TRIANGLE("Triangle", Material.LIME_STAINED_GLASS_PANE, new int[] { 4, 12, 13, 14, 20, 21, 22, 23, 24 }),
+        STAR("Star", Material.YELLOW_STAINED_GLASS_PANE, new int[] { 4, 10, 12, 13, 14, 16, 20, 22, 24 }),
+        UMBRELLA("Umbrella", Material.PINK_STAINED_GLASS_PANE, new int[] { 2, 3, 4, 5, 6, 10, 11, 12, 13, 14, 16, 22 });
+
+        private final String displayName;
+        private final Material material;
+        private final int[] slots;
+
+        HoneycombShape(String displayName, Material material, int[] slots) {
+            this.displayName = displayName;
+            this.material = material;
+            this.slots = slots;
+        }
+    }
+
     private static final int START_COUNTDOWN_SECONDS = 15;
     private static final long REST_ROOM_DIALOGUE_DELAY_TICKS = 100L;
     private static final long GUARD_DIALOGUE_DELAY_TICKS = 40L;
@@ -66,13 +86,17 @@ public class PluginManager {
     private static final int HONEYCOMB_START_COUNTDOWN_SECONDS = 10;
     private static final int HONEYCOMB_NEXT_COUNTDOWN_SECONDS = 20;
     private static final int MAX_HONEYCOMB_MISTAKES = 3;
-    private static final int HONEYCOMB_PATTERN_SIZE = 6;
+    private static final int HONEYCOMB_INVENTORY_SIZE = 54;
+    private static final int HONEYCOMB_STATUS_SLOT = 53;
     private static final String GLASS_BRIDGE_FINAL_SAFE_SURVIVORS_PATH = "glass-bridge-final-safe-survivors";
     private static final String FINAL_FIGHT_REWARD_COMMANDS_PATH = "final-fight.reward-commands";
     private static final String FINAL_FIGHT_BUNGEE_SERVER_PATH = "final-fight.bungee-server";
     private static final String FINAL_FIGHT_TELEPORT_SPAWN_PATH = "final-fight.teleport-winner-to-spawn";
     private static final String SERVER_NAME_PATH = "server-name";
     private static final String SERVER_IP_PATH = "server-ip";
+    private static final String AUTO_START_ENABLED_PATH = "auto-start.enabled";
+    private static final String AUTO_START_MIN_PLAYERS_PATH = "auto-start.min-players";
+    private static final String AUTO_START_COUNTDOWN_SECONDS_PATH = "auto-start.countdown-seconds";
     private static final String FINAL_FIGHT_HORSE_NAME = "&cFinal Fight Horse";
     private static final int FINAL_FIGHT_START_COUNTDOWN_SECONDS = 11;
     private static final String[] REST_ROOM_GUARD_LINES = {
@@ -140,16 +164,19 @@ public class PluginManager {
     private final Set<UUID> nightEliminatedPlayers = new HashSet<UUID>();
     private final Map<UUID, Integer> honeycombMistakes = new HashMap<UUID, Integer>();
     private final Map<UUID, Set<Integer>> honeycombCorrectSlots = new HashMap<UUID, Set<Integer>>();
+    private final Map<UUID, HoneycombShape> honeycombShapes = new HashMap<UUID, HoneycombShape>();
     private final Set<UUID> honeycombCompletedPlayers = new HashSet<UUID>();
     private final Set<UUID> honeycombEliminatedPlayers = new HashSet<UUID>();
-    private final Set<Integer> currentHoneycombPatternSlots = new HashSet<Integer>();
+    private final Map<HoneycombShape, Set<Integer>> honeycombShapePatterns = new HashMap<HoneycombShape, Set<Integer>>();
     private BukkitTask startTask;
+    private BukkitTask autoStartTask;
     private BukkitTask sleepTask;
     private BukkitTask finalFightTask;
     private BukkitTask finalFightCommentaryTask;
     private BukkitTask finalFightMusicTask;
     private BukkitTask droppedItemCleanupTask;
     private BukkitTask combatPvpTask;
+    private BukkitTask nightAmbienceTask;
     private boolean gameStarted;
     private boolean continueVoteActive;
     private boolean nightPvpActive;
@@ -157,7 +184,6 @@ public class PluginManager {
     private boolean honeycombActive;
     private boolean finalFightPreparing;
     private boolean finalFightPvpActive;
-    private boolean pvpDebug;
     private int voteStage;
     private int finalFightCommentaryIndex;
     private String displayTimeLeft = "--";
@@ -187,9 +213,12 @@ public class PluginManager {
 
     public void shutdown() {
         cancelStartTask();
+        cancelAutoStartTask();
         cancelSleepTask();
         cancelDroppedItemCleanup();
         cancelCombatPvpTask();
+        cancelNightAmbienceTask();
+        removeNightZombies();
         stopFinalFightTasks();
         removeFinalFightHorses();
         gameStarted = false;
@@ -199,7 +228,6 @@ public class PluginManager {
         honeycombActive = false;
         finalFightPreparing = false;
         finalFightPvpActive = false;
-        pvpDebug = false;
         voteStage = 0;
         finalFightCommentaryIndex = 0;
         gamePlayers.clear();
@@ -209,9 +237,10 @@ public class PluginManager {
         nightEliminatedPlayers.clear();
         honeycombMistakes.clear();
         honeycombCorrectSlots.clear();
+        honeycombShapes.clear();
         honeycombCompletedPlayers.clear();
         honeycombEliminatedPlayers.clear();
-        currentHoneycombPatternSlots.clear();
+        honeycombShapePatterns.clear();
         setGameWorldPvp(false);
 
         if (scoreboardFeature != null) {
@@ -259,6 +288,7 @@ public class PluginManager {
 
         updateTabList();
         Bukkit.broadcastMessage(Utils.colorize("&d&lSquidGame &8>> &fPlayer &e" + player.getName() + " &fhas entered the arena."));
+        maybeStartAutoCountdown();
     }
 
     public void handleQuit(Player player) {
@@ -330,7 +360,7 @@ public class PluginManager {
 
         String status = getDisplayStatus(player);
         if ("Spectator".equalsIgnoreCase(status) || "Eliminated".equalsIgnoreCase(status)) {
-            return "&8[SPEC] &7" + player.getName();
+            return "&8[OUT] &7" + player.getName();
         }
 
         if ("Finished".equalsIgnoreCase(status)) {
@@ -353,6 +383,30 @@ public class PluginManager {
             return "&c[FIGHT] &f" + player.getName();
         }
 
+        if ("Circle".equalsIgnoreCase(status)) {
+            return "&b[CIRCLE] &f" + player.getName();
+        }
+
+        if ("Triangle".equalsIgnoreCase(status)) {
+            return "&a[TRI] &f" + player.getName();
+        }
+
+        if ("Star".equalsIgnoreCase(status)) {
+            return "&e[STAR] &f" + player.getName();
+        }
+
+        if ("Umbrella".equalsIgnoreCase(status)) {
+            return "&d[UMBRELLA] &f" + player.getName();
+        }
+
+        if (isAutoStartCountingDown()) {
+            return "&e[JOIN] &f" + player.getName();
+        }
+
+        if ("Waiting".equalsIgnoreCase(status)) {
+            return "&7[WAIT] &f" + player.getName();
+        }
+
         if (playerIdFeature != null) {
             return "&7[" + playerIdFeature.getFormattedId(player) + "] &f" + player.getName();
         }
@@ -361,6 +415,10 @@ public class PluginManager {
     }
 
     public String getDisplayModeName() {
+        if (isAutoStartCountingDown()) {
+            return "Auto Start";
+        }
+
         if (redLightGreenLightMode != null && redLightGreenLightMode.isActive()) {
             return "Red Light Green Light";
         }
@@ -393,6 +451,10 @@ public class PluginManager {
     }
 
     public String getDisplayPhaseName() {
+        if (isAutoStartCountingDown()) {
+            return "Joining";
+        }
+
         if (redLightGreenLightMode != null && redLightGreenLightMode.isActive()) {
             return redLightGreenLightMode.getPhaseName();
         }
@@ -465,6 +527,10 @@ public class PluginManager {
             return "Finished";
         }
 
+        if (honeycombActive && gamePlayers.contains(player.getUniqueId())) {
+            return getHoneycombShapeName(player);
+        }
+
         if (redLightGreenLightMode != null && redLightGreenLightMode.isActive()) {
             return redLightGreenLightMode.getPlayerStatus(player);
         }
@@ -514,6 +580,24 @@ public class PluginManager {
         return playerIdFeature != null && playerIdFeature.isServerFull();
     }
 
+    private boolean isActiveGamePlayer(Player player) {
+        return player != null
+            && player.isOnline()
+            && gamePlayers.contains(player.getUniqueId())
+            && player.getGameMode() != GameMode.SPECTATOR;
+    }
+
+    private Set<UUID> getActiveGamePlayerIds() {
+        Set<UUID> activePlayers = new HashSet<UUID>();
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (isActiveGamePlayer(player)) {
+                activePlayers.add(player.getUniqueId());
+            }
+        }
+
+        return activePlayers;
+    }
+
     public boolean canPlayerJoin(java.util.UUID uniqueId) {
         if (gameStarted) {
             return gamePlayers.contains(uniqueId);
@@ -555,6 +639,7 @@ public class PluginManager {
             return false;
         }
 
+        cancelAutoStartTask();
         gameStarted = true;
         displayTimeLeft = START_COUNTDOWN_SECONDS + "s";
         gamePlayers.clear();
@@ -564,6 +649,57 @@ public class PluginManager {
 
         startRestRoomCountdown(START_COUNTDOWN_SECONDS);
         return true;
+    }
+
+    private void maybeStartAutoCountdown() {
+        if (gameWorldFeature == null || gameStarted || isAutoStartCountingDown()) {
+            return;
+        }
+
+        if (!gameWorldFeature.getPlugin().getConfig().getBoolean(AUTO_START_ENABLED_PATH, true)) {
+            return;
+        }
+
+        int minPlayers = Math.max(1, gameWorldFeature.getPlugin().getConfig().getInt(AUTO_START_MIN_PLAYERS_PATH, 35));
+        if (Bukkit.getOnlinePlayers().size() < minPlayers) {
+            return;
+        }
+
+        startAutoCountdown(Math.max(1, gameWorldFeature.getPlugin().getConfig().getInt(AUTO_START_COUNTDOWN_SECONDS_PATH, 60)));
+    }
+
+    private void startAutoCountdown(final int totalSeconds) {
+        cancelAutoStartTask();
+        autoStartTask = Bukkit.getScheduler().runTaskTimer(gameWorldFeature.getPlugin(), new Runnable() {
+            private int secondsLeft = totalSeconds;
+
+            @Override
+            public void run() {
+                if (gameStarted) {
+                    cancelAutoStartTask();
+                    return;
+                }
+
+                if (secondsLeft <= 0) {
+                    cancelAutoStartTask();
+                    startGame();
+                    return;
+                }
+
+                displayTimeLeft = secondsLeft + "s";
+                for (Player player : Bukkit.getOnlinePlayers()) {
+                    Utils.sendActionBar(player, "&eSquidGame starts in &f" + secondsLeft + "s &7| &fPlayers can still join.");
+                }
+
+                updateTabList();
+                refreshScoreboard();
+                secondsLeft--;
+            }
+        }, 0L, 20L);
+    }
+
+    private boolean isAutoStartCountingDown() {
+        return autoStartTask != null;
     }
 
     private void startRestRoomCountdown(final int totalSeconds) {
@@ -709,7 +845,7 @@ public class PluginManager {
 
     private void openContinueVoteGuiForAll() {
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (gamePlayers.contains(player.getUniqueId())) {
+            if (isActiveGamePlayer(player)) {
                 openContinueVoteGui(player);
             }
         }
@@ -752,8 +888,11 @@ public class PluginManager {
 
     public void handleDeath(PlayerDeathEvent event) {
         Player player = event.getEntity();
-        if (finalFightPvpActive && finalFightPlayers.contains(player.getUniqueId())) {
+        if (GameWorldFeature.isGameWorld(player.getWorld())) {
             spawnCleanupAfterRespawn.add(player.getUniqueId());
+        }
+
+        if (finalFightPvpActive && finalFightPlayers.contains(player.getUniqueId())) {
             handleFinalFightDeath(player);
             return;
         }
@@ -763,8 +902,18 @@ public class PluginManager {
         }
 
         nightEliminatedPlayers.add(player.getUniqueId());
-        spawnCleanupAfterRespawn.add(player.getUniqueId());
         playDeathEffect(player.getLocation());
+        if (nightPvpActive && getOnlineGamePlayerCount() > 1 && getAliveNightPlayers() <= 1) {
+            Bukkit.getScheduler().runTaskLater(gameWorldFeature.getPlugin(), new Runnable() {
+                @Override
+                public void run() {
+                    if (nightPvpActive) {
+                        cancelStartTask();
+                        finishNightPvp();
+                    }
+                }
+            }, 20L);
+        }
     }
 
     public void handleRespawn(final Player player) {
@@ -775,7 +924,7 @@ public class PluginManager {
         Bukkit.getScheduler().runTaskLater(gameWorldFeature.getPlugin(), new Runnable() {
             @Override
             public void run() {
-                resetPlayerAtSpawn(player);
+                resetPlayerAsRestRoomSpectator(player);
             }
         }, 1L);
     }
@@ -798,21 +947,6 @@ public class PluginManager {
         }
     }
 
-    public boolean forceGameWorldPvp(boolean enabled) {
-        setGameWorldPvp(enabled);
-        World world = Bukkit.getWorld(GameWorldFeature.WORLD_NAME);
-        return world != null && world.getPVP() == enabled;
-    }
-
-    public boolean isPvpDebugEnabled() {
-        return pvpDebug;
-    }
-
-    public boolean togglePvpDebug() {
-        pvpDebug = !pvpDebug;
-        return pvpDebug;
-    }
-
     public boolean isNightPreparing() {
         return nightPreparing;
     }
@@ -832,10 +966,10 @@ public class PluginManager {
 
         UUID uniqueId = player.getUniqueId();
         if (finalFightPvpActive) {
-            return finalFightPlayers.contains(uniqueId);
+            return finalFightPlayers.contains(uniqueId) && player.getGameMode() != GameMode.SPECTATOR;
         }
 
-        return nightPvpActive && gamePlayers.contains(uniqueId) && !nightEliminatedPlayers.contains(uniqueId);
+        return nightPvpActive && isActiveGamePlayer(player) && !nightEliminatedPlayers.contains(uniqueId);
     }
 
     public void ensureCombatSurvival(Player player) {
@@ -844,17 +978,26 @@ public class PluginManager {
         }
     }
 
-    private void resetPlayerAtSpawn(Player player) {
-        player.setGameMode(GameMode.SURVIVAL);
+    private void resetPlayerAsRestRoomSpectator(Player player) {
         player.getInventory().clear();
         player.getInventory().setArmorContents(null);
         for (PotionEffect effect : player.getActivePotionEffects()) {
             player.removePotionEffect(effect.getType());
         }
 
-        gameWorldFeature.teleportToSpawn(player);
+        gameWorldFeature.teleportToRestRoom(player);
+        player.setGameMode(GameMode.SPECTATOR);
         updateTabList();
         refreshScoreboard();
+    }
+
+    public Location getRestRoomLocation() {
+        World world = Bukkit.getWorld(GameWorldFeature.WORLD_NAME);
+        if (world == null) {
+            return null;
+        }
+
+        return GameWorldFeature.getRestRoomSpawn(world);
     }
 
     public int getGlassBridgeFinalSafeSurvivors() {
@@ -880,7 +1023,7 @@ public class PluginManager {
     }
 
     public void voteContinue(Player player, boolean voteYes) {
-        if (!continueVoteActive || !gamePlayers.contains(player.getUniqueId())) {
+        if (!continueVoteActive || !isActiveGamePlayer(player)) {
             player.sendMessage(Utils.colorize("&cThere is no active continue vote."));
             return;
         }
@@ -926,11 +1069,11 @@ public class PluginManager {
             Bukkit.getScheduler().runTaskLater(gameWorldFeature.getPlugin(), new Runnable() {
                 @Override
                 public void run() {
-                    sendGameMessage("&c[SYSTEM] &fBe aware, this night will be dark.");
+                    sendGameMessage("&c[SYSTEM] &fLet's continue the game.");
                     Bukkit.getScheduler().runTaskLater(gameWorldFeature.getPlugin(), new Runnable() {
                         @Override
                         public void run() {
-                            prepareNightPvp();
+                            prepareNextGameWait();
                         }
                     }, 40L);
                 }
@@ -948,7 +1091,18 @@ public class PluginManager {
                         @Override
                         public void run() {
                             sendGameMessage("&c[SYSTEM] &fLet's continue the game.");
-                            prepareAfterHoneycombVoteYes();
+                            Bukkit.getScheduler().runTaskLater(gameWorldFeature.getPlugin(), new Runnable() {
+                                @Override
+                                public void run() {
+                                    sendGameMessage("&c[SYSTEM] &fBe aware, this night will be dark.");
+                                    Bukkit.getScheduler().runTaskLater(gameWorldFeature.getPlugin(), new Runnable() {
+                                        @Override
+                                        public void run() {
+                                            prepareNightPvp();
+                                        }
+                                    }, 40L);
+                                }
+                            }, 40L);
                         }
                     }, 40L);
                 }
@@ -970,7 +1124,7 @@ public class PluginManager {
     private int getOnlineGamePlayerCount() {
         int count = 0;
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (gamePlayers.contains(player.getUniqueId())) {
+            if (isActiveGamePlayer(player)) {
                 count++;
             }
         }
@@ -1034,7 +1188,10 @@ public class PluginManager {
     private void updateHoneycombChances(Inventory inventory, Player player) {
         int mistakes = honeycombMistakes.containsKey(player.getUniqueId()) ? honeycombMistakes.get(player.getUniqueId()).intValue() : 0;
         int remaining = Math.max(0, MAX_HONEYCOMB_MISTAKES - mistakes);
-        inventory.setItem(26, createGuiItem(Material.PAPER, "&eChances: &f" + remaining + "&7/&f" + MAX_HONEYCOMB_MISTAKES));
+        inventory.setItem(HONEYCOMB_STATUS_SLOT, createGuiItem(Material.PAPER, "&eChances: &f" + remaining + "&7/&f" + MAX_HONEYCOMB_MISTAKES));
+        ItemMeta meta = inventory.getItem(HONEYCOMB_STATUS_SLOT).getItemMeta();
+        meta.setLore(Collections.singletonList(Utils.colorize("&7Shape: &f" + getHoneycombShapeName(player))));
+        inventory.getItem(HONEYCOMB_STATUS_SLOT).setItemMeta(meta);
     }
 
     private Set<Integer> getHoneycombCorrectSlots(Player player) {
@@ -1047,8 +1204,32 @@ public class PluginManager {
         return slots;
     }
 
-    private boolean isHoneycombPatternSlot(int slot) {
-        return currentHoneycombPatternSlots.contains(Integer.valueOf(slot));
+    private boolean isHoneycombPatternSlot(Player player, int slot) {
+        return getHoneycombPatternSlots(player).contains(Integer.valueOf(slot));
+    }
+
+    private Set<Integer> getHoneycombPatternSlots(Player player) {
+        HoneycombShape shape = honeycombShapes.get(player.getUniqueId());
+        if (shape == null) {
+            shape = HoneycombShape.CIRCLE;
+            honeycombShapes.put(player.getUniqueId(), shape);
+        }
+
+        Set<Integer> slots = honeycombShapePatterns.get(shape);
+        if (slots == null) {
+            slots = new HashSet<Integer>();
+            for (int slot : shape.slots) {
+                slots.add(Integer.valueOf(slot));
+            }
+            honeycombShapePatterns.put(shape, slots);
+        }
+
+        return slots;
+    }
+
+    private String getHoneycombShapeName(Player player) {
+        HoneycombShape shape = honeycombShapes.get(player.getUniqueId());
+        return shape == null ? "Circle" : shape.displayName;
     }
 
     private void prepareNightPvp() {
@@ -1056,7 +1237,7 @@ public class PluginManager {
         nightPvpActive = false;
         refreshScoreboard();
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (!gamePlayers.contains(player.getUniqueId())) {
+            if (!isActiveGamePlayer(player)) {
                 continue;
             }
 
@@ -1099,12 +1280,14 @@ public class PluginManager {
         startCombatPvpEnforcer();
 
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (gamePlayers.contains(player.getUniqueId())) {
+            if (isActiveGamePlayer(player)) {
                 player.setGameMode(GameMode.SURVIVAL);
                 player.addPotionEffect(new PotionEffect(PotionEffectType.DARKNESS, (NIGHT_PVP_SECONDS + 5) * 20, 0, false, false, true));
+                player.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, (NIGHT_PVP_SECONDS + 5) * 20, 0, false, false, true));
             }
         }
 
+        startNightAmbienceTask();
         startTask = Bukkit.getScheduler().runTaskTimer(gameWorldFeature.getPlugin(), new Runnable() {
             private int secondsLeft = NIGHT_PVP_SECONDS;
 
@@ -1120,17 +1303,38 @@ public class PluginManager {
                 displayTimeLeft = secondsLeft + "s";
                 setGameWorldPvp(true);
                 enforceCombatParticipantsSurvival();
+                applyNightLowHealthAid();
+                if (getOnlineGamePlayerCount() > 1 && getAliveNightPlayers() <= 1) {
+                    cancelStartTask();
+                    displayTimeLeft = "--";
+                    finishNightPvp();
+                    return;
+                }
                 sendGameActionBar("&cNight fight: &f" + secondsLeft + "s");
                 secondsLeft--;
             }
         }, 0L, 20L);
     }
 
+    private int getAliveNightPlayers() {
+        int alive = 0;
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (isActiveGamePlayer(player) && !nightEliminatedPlayers.contains(player.getUniqueId())) {
+                alive++;
+            }
+        }
+
+        return alive;
+    }
+
     private void finishNightPvp() {
         nightPreparing = false;
         nightPvpActive = false;
         cancelCombatPvpTask();
+        cancelNightAmbienceTask();
         setGameWorldPvp(false);
+        clearNightEffects();
+        removeNightZombies();
         sendGameMessage("&c[SYSTEM] &fSTOP!");
         Bukkit.getScheduler().runTaskLater(gameWorldFeature.getPlugin(), new Runnable() {
             @Override
@@ -1144,7 +1348,7 @@ public class PluginManager {
                             @Override
                             public void run() {
                                 sendGameMessage("&c[SYSTEM] &fI will be back soon.");
-                                prepareNextGameWait();
+                                prepareGlassBridgeWait();
                             }
                         }, 40L);
                     }
@@ -1153,9 +1357,97 @@ public class PluginManager {
         }, 40L);
     }
 
+    private void startNightAmbienceTask() {
+        cancelNightAmbienceTask();
+        nightAmbienceTask = Bukkit.getScheduler().runTaskTimer(gameWorldFeature.getPlugin(), new Runnable() {
+            private int tick;
+
+            @Override
+            public void run() {
+                if (!nightPvpActive) {
+                    cancelNightAmbienceTask();
+                    return;
+                }
+
+                tick++;
+                for (Player player : Bukkit.getOnlinePlayers()) {
+                    if (!isCombatParticipant(player)) {
+                        continue;
+                    }
+
+                    player.playSound(player.getLocation(), tick % 2 == 0 ? Sound.AMBIENT_CAVE : Sound.ENTITY_WARDEN_HEARTBEAT, 0.65F, 0.65F);
+                    if (tick % 3 == 0) {
+                        player.playSound(player.getLocation(), Sound.ENTITY_ZOMBIE_AMBIENT, 0.45F, 0.8F);
+                    }
+                }
+
+                if (tick % 4 == 0) {
+                    spawnNightZombie();
+                }
+            }
+        }, 0L, 100L);
+    }
+
+    private void spawnNightZombie() {
+        List<Player> targets = new ArrayList<Player>();
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (isCombatParticipant(player)) {
+                targets.add(player);
+            }
+        }
+
+        if (targets.isEmpty()) {
+            return;
+        }
+
+        Player target = targets.get(ThreadLocalRandom.current().nextInt(targets.size()));
+        Location location = target.getLocation().clone().add(ThreadLocalRandom.current().nextInt(-8, 9), 0.0D, ThreadLocalRandom.current().nextInt(-8, 9));
+        World world = location.getWorld();
+        if (world == null) {
+            return;
+        }
+
+        location.setY(world.getHighestBlockYAt(location) + 1.0D);
+        Zombie zombie = (Zombie) world.spawnEntity(location, EntityType.ZOMBIE);
+        zombie.setTarget(target);
+        zombie.setCustomName("Night Hunter");
+        zombie.setCustomNameVisible(false);
+        zombie.setRemoveWhenFarAway(true);
+    }
+
+    private void applyNightLowHealthAid() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (isCombatParticipant(player) && player.getHealth() <= 8.0D) {
+                player.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 60, 0, false, false, true));
+                Utils.sendActionBar(player, "&4Blood rush &7| &cRegeneration");
+            }
+        }
+    }
+
+    private void clearNightEffects() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            player.removePotionEffect(PotionEffectType.DARKNESS);
+            player.removePotionEffect(PotionEffectType.BLINDNESS);
+            player.removePotionEffect(PotionEffectType.REGENERATION);
+        }
+    }
+
+    private void removeNightZombies() {
+        World world = Bukkit.getWorld(GameWorldFeature.WORLD_NAME);
+        if (world == null) {
+            return;
+        }
+
+        for (Zombie zombie : world.getEntitiesByClass(Zombie.class)) {
+            if (zombie.getCustomName() != null && ChatColor.stripColor(zombie.getCustomName()).equalsIgnoreCase("Night Hunter")) {
+                zombie.remove();
+            }
+        }
+    }
+
     private void prepareNextGameWait() {
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (!gamePlayers.contains(player.getUniqueId())) {
+            if (!isActiveGamePlayer(player)) {
                 continue;
             }
 
@@ -1168,9 +1460,9 @@ public class PluginManager {
         startNextGameActionBarTimer();
     }
 
-    private void prepareAfterHoneycombVoteYes() {
+    private void prepareGlassBridgeWait() {
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (!gamePlayers.contains(player.getUniqueId())) {
+            if (!isActiveGamePlayer(player)) {
                 continue;
             }
 
@@ -1178,10 +1470,10 @@ public class PluginManager {
             player.getInventory().addItem(new ItemStack(Material.BREAD, 1));
         }
 
-        startHoneycombNextCountdown();
+        startGlassBridgeCountdown();
     }
 
-    private void startHoneycombNextCountdown() {
+    private void startGlassBridgeCountdown() {
         cancelStartTask();
         startTask = Bukkit.getScheduler().runTaskTimer(gameWorldFeature.getPlugin(), new Runnable() {
             private int secondsLeft = HONEYCOMB_NEXT_COUNTDOWN_SECONDS;
@@ -1192,7 +1484,7 @@ public class PluginManager {
                     cancelStartTask();
                     displayTimeLeft = "--";
                     if (glassBridgeMode != null) {
-                        glassBridgeMode.start(new HashSet<UUID>(gamePlayers));
+                        glassBridgeMode.start(getActiveGamePlayerIds());
                     }
                     return;
                 }
@@ -1232,7 +1524,7 @@ public class PluginManager {
         }
 
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (gamePlayers.contains(player.getUniqueId())) {
+            if (isActiveGamePlayer(player)) {
                 player.setGameMode(GameMode.ADVENTURE);
                 player.teleport(GameWorldFeature.getHoneycombSpawn(world));
             }
@@ -1257,7 +1549,7 @@ public class PluginManager {
 
                 displayTimeLeft = secondsLeft + "s";
                 for (Player player : Bukkit.getOnlinePlayers()) {
-                    if (gamePlayers.contains(player.getUniqueId())) {
+                    if (isActiveGamePlayer(player)) {
                         Utils.sendTitle(player, "&6&lHoneycomb", "&fStarting in &e" + secondsLeft + "s", 5, 20, 5);
                     }
                 }
@@ -1288,11 +1580,11 @@ public class PluginManager {
         honeycombCorrectSlots.clear();
         honeycombCompletedPlayers.clear();
         honeycombEliminatedPlayers.clear();
-        generateHoneycombPattern();
+        assignHoneycombShapes();
 
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (gamePlayers.contains(player.getUniqueId())) {
-                player.openInventory(createHoneycombPatternInventory());
+            if (isActiveGamePlayer(player)) {
+                player.openInventory(createHoneycombPatternInventory(player));
             }
         }
 
@@ -1307,7 +1599,7 @@ public class PluginManager {
     private void startHoneycombGame() {
         honeycombActive = true;
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (gamePlayers.contains(player.getUniqueId())) {
+            if (isActiveGamePlayer(player)) {
                 honeycombMistakes.put(player.getUniqueId(), Integer.valueOf(0));
                 honeycombCorrectSlots.put(player.getUniqueId(), new HashSet<Integer>());
                 player.openInventory(createHoneycombGameInventory(player));
@@ -1317,35 +1609,55 @@ public class PluginManager {
         startHoneycombTimer();
     }
 
-    private Inventory createHoneycombPatternInventory() {
-        Inventory inventory = Bukkit.createInventory(null, 27, Utils.colorize(HONEYCOMB_PATTERN_TITLE));
+    private Inventory createHoneycombPatternInventory(Player player) {
+        Inventory inventory = Bukkit.createInventory(null, HONEYCOMB_INVENTORY_SIZE, Utils.colorize(HONEYCOMB_PATTERN_TITLE));
         ItemStack filler = createGuiItem(Material.GRAY_STAINED_GLASS_PANE, "&7Remember");
         for (int slot = 0; slot < inventory.getSize(); slot++) {
             inventory.setItem(slot, filler);
         }
 
-        for (Integer slot : currentHoneycombPatternSlots) {
-            inventory.setItem(slot.intValue(), createGuiItem(Material.HONEYCOMB, "&ePattern"));
+        HoneycombShape shape = honeycombShapes.get(player.getUniqueId());
+        if (shape == null) {
+            shape = HoneycombShape.CIRCLE;
         }
+
+        for (Integer slot : getHoneycombPatternSlots(player)) {
+            inventory.setItem(slot.intValue(), createGuiItem(shape.material, "&e" + shape.displayName));
+        }
+
+        inventory.setItem(HONEYCOMB_STATUS_SLOT, createGuiItem(Material.HONEYCOMB, "&6Shape: &f" + shape.displayName));
 
         return inventory;
     }
 
-    private void generateHoneycombPattern() {
-        currentHoneycombPatternSlots.clear();
-        List<Integer> slots = new ArrayList<Integer>();
-        for (int slot = 0; slot < 26; slot++) {
-            slots.add(Integer.valueOf(slot));
+    private void assignHoneycombShapes() {
+        honeycombShapes.clear();
+        honeycombShapePatterns.clear();
+
+        for (HoneycombShape shape : HoneycombShape.values()) {
+            Set<Integer> slots = new HashSet<Integer>();
+            for (int slot : shape.slots) {
+                slots.add(Integer.valueOf(slot));
+            }
+            honeycombShapePatterns.put(shape, slots);
         }
 
-        Collections.shuffle(slots);
-        for (int index = 0; index < HONEYCOMB_PATTERN_SIZE && index < slots.size(); index++) {
-            currentHoneycombPatternSlots.add(slots.get(index));
+        List<Player> players = getOnlinePlayers(gamePlayers);
+        Collections.sort(players, new Comparator<Player>() {
+            @Override
+            public int compare(Player first, Player second) {
+                return first.getName().compareToIgnoreCase(second.getName());
+            }
+        });
+
+        HoneycombShape[] shapes = HoneycombShape.values();
+        for (int index = 0; index < players.size(); index++) {
+            honeycombShapes.put(players.get(index).getUniqueId(), shapes[index % shapes.length]);
         }
     }
 
     private Inventory createHoneycombGameInventory(Player player) {
-        Inventory inventory = Bukkit.createInventory(null, 27, Utils.colorize(HONEYCOMB_GAME_TITLE));
+        Inventory inventory = Bukkit.createInventory(null, HONEYCOMB_INVENTORY_SIZE, Utils.colorize(HONEYCOMB_GAME_TITLE));
         ItemStack blank = createGuiItem(Material.WHITE_STAINED_GLASS_PANE, "&fClick pattern slots");
         for (int slot = 0; slot < inventory.getSize(); slot++) {
             inventory.setItem(slot, blank);
@@ -1364,16 +1676,16 @@ public class PluginManager {
             return;
         }
 
-        if (slot == 26 || slot < 0 || slot >= inventory.getSize()) {
+        if (slot == HONEYCOMB_STATUS_SLOT || slot < 0 || slot >= inventory.getSize()) {
             return;
         }
 
         Set<Integer> correctSlots = getHoneycombCorrectSlots(player);
-        if (isHoneycombPatternSlot(slot)) {
+        if (isHoneycombPatternSlot(player, slot)) {
             correctSlots.add(Integer.valueOf(slot));
             inventory.setItem(slot, createGuiItem(Material.LIME_STAINED_GLASS_PANE, "&aCorrect"));
             player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 0.7F, 1.7F);
-            if (correctSlots.size() >= currentHoneycombPatternSlots.size()) {
+            if (correctSlots.size() >= getHoneycombPatternSlots(player).size()) {
                 completeHoneycombPlayer(player);
             }
             return;
@@ -1400,6 +1712,22 @@ public class PluginManager {
         }
     }
 
+    private void applyHoneycombSweatyHands() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (!isActiveGamePlayer(player)
+                || honeycombCompletedPlayers.contains(player.getUniqueId())
+                || honeycombEliminatedPlayers.contains(player.getUniqueId())) {
+                continue;
+            }
+
+            Location location = player.getLocation();
+            location.setYaw(location.getYaw() + ThreadLocalRandom.current().nextInt(-2, 3));
+            location.setPitch(Math.max(-90.0F, Math.min(90.0F, location.getPitch() + ThreadLocalRandom.current().nextInt(-1, 2))));
+            player.teleport(location);
+            player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_HAT, 0.12F, 0.6F);
+        }
+    }
+
     private void startHoneycombTimer() {
         cancelStartTask();
         startTask = Bukkit.getScheduler().runTaskTimer(gameWorldFeature.getPlugin(), new Runnable() {
@@ -1416,6 +1744,9 @@ public class PluginManager {
                 }
 
                 displayTimeLeft = secondsLeft + "s";
+                if (secondsLeft % 2 == 0) {
+                    applyHoneycombSweatyHands();
+                }
                 sendGameActionBar("&eHoneycomb time: &f" + secondsLeft + "s");
                 secondsLeft--;
             }
@@ -1437,7 +1768,6 @@ public class PluginManager {
 
         honeycombEliminatedPlayers.add(player.getUniqueId());
         player.closeInventory();
-        player.setGameMode(GameMode.SURVIVAL);
         player.getInventory().clear();
         player.getInventory().setArmorContents(null);
         Location location = player.getLocation();
@@ -1446,15 +1776,16 @@ public class PluginManager {
             location.getWorld().playSound(location, Sound.ENTITY_LIGHTNING_BOLT_THUNDER, 1.0F, 1.0F);
         }
         if (gameWorldFeature != null) {
-            gameWorldFeature.teleportToSpawn(player);
+            gameWorldFeature.teleportToRestRoom(player);
         }
+        player.setGameMode(GameMode.SPECTATOR);
         player.sendMessage(Utils.colorize("&cYou failed the pattern."));
         checkHoneycombFinished();
     }
 
     private void finishHoneycombTimeouts() {
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (gamePlayers.contains(player.getUniqueId())
+            if (isActiveGamePlayer(player)
                 && !honeycombCompletedPlayers.contains(player.getUniqueId())
                 && !honeycombEliminatedPlayers.contains(player.getUniqueId())) {
                 eliminateHoneycombPlayer(player);
@@ -1463,10 +1794,43 @@ public class PluginManager {
     }
 
     private void checkHoneycombFinished() {
+        if (honeycombActive && getRemainingHoneycombPlayers() == 1) {
+            Player survivor = getLastHoneycombPlayer();
+            if (survivor != null) {
+                completeHoneycombPlayer(survivor);
+                return;
+            }
+        }
+
         if (honeycombCompletedPlayers.size() + honeycombEliminatedPlayers.size() >= getOnlineGamePlayerCount()) {
             cancelStartTask();
             finishHoneycombRound();
         }
+    }
+
+    private int getRemainingHoneycombPlayers() {
+        int remaining = 0;
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (isActiveGamePlayer(player)
+                && !honeycombCompletedPlayers.contains(player.getUniqueId())
+                && !honeycombEliminatedPlayers.contains(player.getUniqueId())) {
+                remaining++;
+            }
+        }
+
+        return remaining;
+    }
+
+    private Player getLastHoneycombPlayer() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (isActiveGamePlayer(player)
+                && !honeycombCompletedPlayers.contains(player.getUniqueId())
+                && !honeycombEliminatedPlayers.contains(player.getUniqueId())) {
+                return player;
+            }
+        }
+
+        return null;
     }
 
     private void finishHoneycombRound() {
@@ -2143,6 +2507,13 @@ public class PluginManager {
         }
     }
 
+    private void cancelAutoStartTask() {
+        if (autoStartTask != null) {
+            autoStartTask.cancel();
+            autoStartTask = null;
+        }
+    }
+
     private void cancelSleepTask() {
         if (sleepTask != null) {
             sleepTask.cancel();
@@ -2195,6 +2566,13 @@ public class PluginManager {
         if (combatPvpTask != null) {
             combatPvpTask.cancel();
             combatPvpTask = null;
+        }
+    }
+
+    private void cancelNightAmbienceTask() {
+        if (nightAmbienceTask != null) {
+            nightAmbienceTask.cancel();
+            nightAmbienceTask = null;
         }
     }
 
@@ -2262,7 +2640,7 @@ public class PluginManager {
             nightPreparing = false;
             nightPvpActive = false;
             setGameWorldPvp(false);
-            glassBridgeMode.start(new HashSet<UUID>(gamePlayers));
+            glassBridgeMode.start(getActiveGamePlayerIds());
             return true;
         }
 
@@ -2274,6 +2652,7 @@ public class PluginManager {
             return false;
         }
 
+        cancelAutoStartTask();
         cancelStartTask();
         stopFinalFightTasks();
         removeFinalFightHorses();

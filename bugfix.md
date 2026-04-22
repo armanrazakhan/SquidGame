@@ -14,21 +14,35 @@ This file tracks bugs and behavior fixes made during development.
 - Fixed spawn and Rest Room teleport behavior.
 - Removed the NPC system after it was no longer wanted.
 - Fixed Red Light Green Light completion messages being sent multiple times.
+- Added configurable Red Light camera movement, enabled by default.
+- Added configurable 1.2 second Red Light stop grace before movement elimination.
+- Added locked Red/Green wool indicators in slot 1 for Red Light Green Light.
+- Added Red Light Green Light catch-up Speed boosts for players falling behind.
+- Added last-player auto-finish handling for Red Light Green Light.
 - Changed system message prefix format to `&c[SYSTEM] &f`.
 - Fixed Dark Night PVP so world PVP is enabled only during that phase.
 - Fixed Dark Night scoreboard state by tracking preparing and active PVP phases separately.
 - Fixed Dark Night combat by switching players to Survival during the fight while block protection remains active.
+- Added low-health Regeneration I support during Dark Night and cleanup after the fight.
+- Added Dark Night blindness, scary ambience, and random Night Hunter zombie spawns.
+- Added early Dark Night finish when only one player remains alive.
 - Confirmed block break/place protection remains active while Dark Night and Final Fight use Survival for combat.
 - Removed the hardcoded `BrokenHearts` build/PVP protection bypass.
 - Added lightning effects for Dark Night deaths.
-- Fixed Honeycomb so each round gets a fresh random pattern, and the preview/game GUI share the same pattern.
+- Fixed Honeycomb preview/game GUI consistency.
+- Changed Honeycomb to assign Circle, Triangle, Star, and Umbrella shapes evenly across active players.
+- Expanded Honeycomb to a 54-slot GUI and moved the shape/chance status to slot 53.
+- Added Honeycomb sweaty-hands aim shake during the timer.
+- Added last-player auto-complete handling for Honeycomb.
 - Fixed Honeycomb mistake tracking and elimination behavior.
-- Changed eliminated Honeycomb players to Survival at spawn with inventory and armor cleared.
+- Changed eliminated Honeycomb players to Spectator mode in the Rest Room with inventory and armor cleared.
 - Fixed Red Light Green Light so it ends early when all participants finish or are eliminated.
-- Changed eliminated Red Light Green Light players to Survival at spawn with inventory and armor cleared.
+- Changed eliminated Red Light Green Light players to Spectator mode in the Rest Room with inventory and armor cleared.
 - Disabled advancement announcements in the game world.
 - Disabled command block placement, command block execution, and command minecart spawning/execution.
 - Fixed Glass Bridge final-safe behavior so unsafe glass turns off at the configured survivor count.
+- Removed the Glass Bridge final-safe announcement so players are not told the glass is safe.
+- Fixed Glass Bridge final-safe falls so remaining alive players are sent to Rest Room.
 - Added `/sg gb <0-10>` and config support for Glass Bridge final-safe survivor count.
 - Fixed Glass Bridge final-safe fall/void behavior so protected finalists are sent to Rest Room instead of dying.
 - Added Night Vision for players entering Glass Bridge.
@@ -36,7 +50,7 @@ This file tracks bugs and behavior fixes made during development.
 - Removed Jump Boost when players leave Glass Bridge or when the mode completes/stops.
 - Documented Glass Bridge Night Vision and Jump Boost II behavior in README and developer guide.
 - Added lightning/effects for Glass Bridge eliminations and deaths.
-- Changed eliminated Glass Bridge players to Survival at spawn with inventory and armor cleared.
+- Changed eliminated Glass Bridge players to Spectator mode in the Rest Room with inventory and armor cleared.
 - Fixed Glass Bridge broken glass so it regenerates after the mode completes or resets.
 - Improved tab list header/footer, names, and mode statuses.
 - Added configurable tab header server name and tab footer server IP.
@@ -46,9 +60,7 @@ This file tracks bugs and behavior fixes made during development.
 - Fixed combat damage handling so Dark Night and Final Fight explicitly allow melee and projectile/trident PVP.
 - Reverted Dark Night and Final Fight combat back to vanilla player-vs-player damage while keeping Survival enforcement and block break/place cancellation.
 - Added combat gamemode enforcement so active Dark Night and Final Fight participants are forced back to Survival while block break/place stays event-cancelled.
-- Added `/sg pvpdebug` to show combat state, world PVP, gamemodes, damage, and cancellation state when a PVP hit is processed.
-- Added `/sg pvpstatus` to show combat state without needing a hit event.
-- Added `/sg pvpon` to directly force the game world PVP flag on and report whether Bukkit accepted it.
+- Removed temporary `/sg pvpdebug`, `/sg pvpstatus`, and `/sg pvpon` troubleshooting commands.
 - Re-enforced the game-world PVP flag every Dark Night combat tick.
 - Added a dedicated every-tick combat PVP enforcer for Dark Night and Final Fight.
 - Changed PVP protection method: world PVP stays enabled and the plugin blocks non-combat PVP through damage event cancellation.
@@ -57,11 +69,22 @@ This file tracks bugs and behavior fixes made during development.
 - Re-enforced the game-world PVP flag when combat damage events are processed.
 - Strengthened Final Fight horse cleanup so leftover named fight horses are also despawned after combat cleanup/direct mode reset/shutdown.
 - Added automatic dropped item cleanup in the game world every 15 seconds.
-- Fixed Dark Night and Final Fight death respawns so defeated players are forced to Survival at spawn with inventory, armor, and potion effects cleared.
+- Fixed Dark Night and Final Fight death respawns so defeated players are sent to the Rest Room as Spectators with inventory, armor, and potion effects cleared.
+- Disabled fall damage in the game world.
+- Fixed all game-world death respawns so eliminated players stay in Spectator mode in the Rest Room.
+- Changed eliminated tab label from `[SPEC]` to `[OUT]`.
 - Documented Final Fight vanilla PVP, horse removal at fight start, and death cleanup behavior.
 - Enabled friendly fire on the hidden-nametag scoreboard team so scoreboard teams cannot block PVP.
 - Added Final Fight horses, gear, intro countdown, PVP enabling, weather, music, commentary, win messages, rewards, spawn teleport, and optional Bungee transfer.
 - Cleared the winner's inventory and armor after Final Fight ends.
 - Added startup console banner.
+- Added `/heal [player]`.
+- Added configurable 35-player auto-start with a 60 second join window.
 - Added user-facing `README.md`.
 - Added GitHub Actions Maven build workflow.
+- Added Red Light Green Light doll head switching through `minecraft:doll_head_1` and `minecraft:doll_head_2`.
+- Added Red Light Green Light blackboard alive counter using a two-digit seven-segment block display.
+- Changed game-world death cleanup so eliminated players respawn in the Rest Room as Spectators instead of being sent to spawn in Survival.
+- Changed Red Light Green Light, Honeycomb, and Glass Bridge eliminations to send players to the Rest Room in Spectator mode.
+- Fixed Dark Night so it still starts when only one active player is testing the mode.
+- Reordered the main game flow so Honeycomb starts before Dark Night, and Dark Night now hands off to Glass Bridge.

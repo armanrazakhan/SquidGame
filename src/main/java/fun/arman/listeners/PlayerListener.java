@@ -56,8 +56,8 @@ public class PlayerListener implements Listener {
 
     @EventHandler
     public void onPlayerRespawn(PlayerRespawnEvent event) {
-        if (PluginManager.getInstance().getGameSpawnLocation() != null) {
-            event.setRespawnLocation(PluginManager.getInstance().getGameSpawnLocation());
+        if (PluginManager.getInstance().getRestRoomLocation() != null) {
+            event.setRespawnLocation(PluginManager.getInstance().getRestRoomLocation());
         }
 
         PluginManager.getInstance().refreshPlayerNameTag(event.getPlayer());

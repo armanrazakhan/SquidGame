@@ -4,7 +4,6 @@ import fun.arman.managers.PluginManager;
 import java.util.HashSet;
 import java.util.Set;
 import org.bukkit.Material;
-import org.bukkit.World;
 import org.bukkit.command.BlockCommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
@@ -16,6 +15,7 @@ import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.event.server.ServerCommandEvent;
 import org.bukkit.projectiles.ProjectileSource;
@@ -44,6 +44,15 @@ public class GameWorldProtectionListener implements Listener {
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onFallDamage(EntityDamageEvent event) {
+        if (event.getCause() == EntityDamageEvent.DamageCause.FALL
+                && event.getEntity() instanceof Player
+                && GameWorldFeature.isGameWorld(event.getEntity().getWorld())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onPlayerDamage(EntityDamageByEntityEvent event) {
         Player damager = getPlayerDamager(event);
         if (damager == null) {
@@ -52,7 +61,6 @@ public class GameWorldProtectionListener implements Listener {
 
         PluginManager manager = PluginManager.getInstance();
         manager.ensureCombatWorldPvp();
-        sendPvpDebug(event, damager, "before");
         if (manager.isCombatPvpActive() && GameWorldFeature.isGameWorld(event.getEntity().getWorld())) {
             if (event.getEntity() instanceof Player) {
                 Player target = (Player) event.getEntity();
@@ -60,7 +68,6 @@ public class GameWorldProtectionListener implements Listener {
                 manager.ensureCombatSurvival(target);
                 if (consumeFallbackDamage(target, damager)) {
                     event.setCancelled(false);
-                    sendPvpDebug(event, damager, "fallback-pass");
                     return;
                 }
 
@@ -68,12 +75,10 @@ public class GameWorldProtectionListener implements Listener {
                     event.setCancelled(true);
                     cancelledFallbackOriginals.add(getFallbackDamageKey(target, damager));
                     applyFallbackDamage(target, damager, event.getDamage());
-                    sendPvpDebug(event, damager, "fallback-damage");
                     return;
                 }
 
                 event.setCancelled(false);
-                sendPvpDebug(event, damager, "after-allow");
                 return;
             }
         }
@@ -88,7 +93,6 @@ public class GameWorldProtectionListener implements Listener {
             manager.ensureCombatSurvival(target);
             if (consumeFallbackDamage(target, damager)) {
                 event.setCancelled(false);
-                sendPvpDebug(event, damager, "fallback-pass");
                 return;
             }
 
@@ -96,18 +100,15 @@ public class GameWorldProtectionListener implements Listener {
                 event.setCancelled(true);
                 cancelledFallbackOriginals.add(getFallbackDamageKey(target, damager));
                 applyFallbackDamage(target, damager, event.getDamage());
-                sendPvpDebug(event, damager, "fallback-damage");
                 return;
             }
 
             event.setCancelled(false);
-            sendPvpDebug(event, damager, "after-allow");
             return;
         }
 
         if (GameWorldFeature.isGameWorld(target.getWorld())) {
             event.setCancelled(true);
-            sendPvpDebug(event, damager, "after-block");
         }
     }
 
@@ -125,7 +126,6 @@ public class GameWorldProtectionListener implements Listener {
         Player target = (Player) event.getEntity();
         if (cancelledFallbackOriginals.remove(getFallbackDamageKey(target, damager))) {
             event.setCancelled(true);
-            sendPvpDebug(event, damager, "monitor-fallback-original-cancelled");
             return;
         }
 
@@ -133,7 +133,6 @@ public class GameWorldProtectionListener implements Listener {
             PluginManager.getInstance().ensureCombatSurvival(damager);
             PluginManager.getInstance().ensureCombatSurvival(target);
             event.setCancelled(false);
-            sendPvpDebug(event, damager, "monitor-allow");
         }
     }
 
@@ -188,27 +187,6 @@ public class GameWorldProtectionListener implements Listener {
 
     private String getFallbackDamageKey(Player target, Player damager) {
         return target.getUniqueId().toString() + ":" + damager.getUniqueId().toString();
-    }
-
-    private void sendPvpDebug(EntityDamageByEntityEvent event, Player damager, String stage) {
-        PluginManager manager = PluginManager.getInstance();
-        if (!manager.isPvpDebugEnabled()) {
-            return;
-        }
-
-        String targetName = event.getEntity() instanceof Player ? ((Player) event.getEntity()).getName() : event.getEntity().getType().name();
-        String targetMode = event.getEntity() instanceof Player ? ((Player) event.getEntity()).getGameMode().name() : "entity";
-        World world = event.getEntity().getWorld();
-        damager.sendMessage(org.bukkit.ChatColor.translateAlternateColorCodes('&',
-                "&c[PVPDEBUG] &f" + stage
-                + " &7target=&f" + targetName
-                + " &7combat=&f" + manager.isCombatPvpActive()
-                + " &7world=&f" + world.getName()
-                + " &7worldPvp=&f" + world.getPVP()
-                + " &7damagerMode=&f" + damager.getGameMode().name()
-                + " &7targetMode=&f" + targetMode
-                + " &7cancelled=&f" + event.isCancelled()
-                + " &7damage=&f" + event.getDamage()));
     }
 
     private boolean isCommandBlockItem(Material material) {

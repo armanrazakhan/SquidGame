@@ -20,6 +20,7 @@ Main Paper plugin class.
   - `/mode`
   - `/sgid`
   - `/spec`
+  - `/heal`
 - Prints the startup banner after initialization.
 - Calls `PluginManager.shutdown()` when the plugin disables.
 
@@ -38,15 +39,16 @@ Responsibilities:
   - `GlassBridgeMode`
   - `ScoreboardFeature`
 - Tracks active game players and join locking after `/sg start`.
+- Runs configurable auto-start when the lobby reaches the configured player count.
 - Runs the overall game sequence:
   - Start countdown
   - Rest Room teleport
   - Rest Room system dialogue
   - Red Light Green Light launch
   - Post-RLGL vote
-  - Dark Night PVP phase
   - Shape Cutting Honeycomb phase
   - Post-honeycomb vote and next countdown
+  - Dark Night PVP phase
   - Glass Bridge phase
   - Post-Glass Bridge night/rest sequence
   - Final spear fight
@@ -54,18 +56,17 @@ Responsibilities:
 - Handles vote GUI clicks.
 - Tracks vote state and majority results.
 - Tracks night PVP deaths.
-- Tracks post-death respawn cleanup for Dark Night and Final Fight deaths.
+- Tracks post-death respawn cleanup for every death in the game world and sends eliminated players to the Rest Room in Spectator mode.
 - Forces active Dark Night and Final Fight combat participants back to Survival when combat starts, during combat ticks, and when damage is processed.
 - Runs an every-tick combat PVP enforcer while Dark Night or Final Fight combat is active.
 - Uses event-based PVP protection: combat hits are allowed during Dark Night/Final Fight and cancelled outside those phases.
 - Applies fallback combat damage if the server/world still reports PVP disabled during an active combat hit.
-- Provides `/sg pvpdebug` diagnostics for combat hit state when troubleshooting PVP.
-- Provides `/sg pvpstatus` diagnostics for combat state without needing a hit event.
 - Removes dropped item entities from the game world every 15 seconds.
 - Tracks Dark Night preparing/PVP state for scoreboard display.
+- Runs Dark Night ambience, Night Hunter zombie spawns, low-health Regeneration I support, and darkness/blindness cleanup.
 - Plays lightning effects when Dark Night deaths are recorded.
 - Tracks honeycomb state:
-  - Random pattern slots per round
+  - Assigned Honeycomb shape per player
   - Mistakes per player
   - Correct slots per player
   - Completed players
@@ -74,7 +75,8 @@ Responsibilities:
   - Normal: `#ID PlayerName`
   - Alive: green `[ALIVE] PlayerName`
   - Finished: blue `[SAFE] PlayerName`
-  - Eliminated/spectator: gray `[SPEC] PlayerName`
+  - Eliminated/out: gray `[OUT] PlayerName`
+  - Honeycomb shapes: `[CIRCLE]`, `[TRI]`, `[STAR]`, `[UMBRELLA]`
   - Glass Bridge final-safe: purple `[FINAL] PlayerName`
   - Vote pending: `[--] PlayerName`
   - Voted yes: blue `[YES] PlayerName`
@@ -130,10 +132,10 @@ Responsibilities:
 - Disables vanilla death/kill messages.
 - Sends joins/quits into `PluginManager`.
 - Sends inventory clicks into `PluginManager` for vote and honeycomb GUIs.
-- Sends deaths into `PluginManager` for Dark Night death tracking.
+- Sends deaths into `PluginManager` for game-world Spectator Rest Room cleanup and mode death tracking.
 - Sends movement/dismount events into `PluginManager` so final fight finalists stay mounted before combat starts.
-- Forces respawn location to the game spawn when available.
-- Lets `PluginManager` apply post-respawn cleanup for Dark Night and Final Fight deaths.
+- Forces respawn location to the Rest Room when available.
+- Lets `PluginManager` apply post-respawn cleanup for game-world deaths.
 - Refreshes the player's ID nametag after respawn.
 
 ### `src/main/java/fun/arman/features/gameworld/GameWorldProtectionListener.java`
@@ -143,6 +145,7 @@ Protects the game world from unwanted edits and damage.
 Responsibilities:
 
 - Cancels block break/place in the game world for every player.
+- Cancels fall damage in the game world.
 - Cancels player-vs-player damage in the game world outside active combat phases.
 - Allows player-vs-player damage during Dark Night and Final Fight.
 - Applies fallback damage during active combat if the server/world PVP flag refuses to enable.
@@ -175,12 +178,6 @@ Subcommands:
   - Sets the Glass Bridge final-safe survivor count in `config.yml`.
   - `0` means every player must pass on their own.
   - `1-10` means unsafe glass turns off when that many alive players remain.
-- `/sg pvpdebug`
-  - Toggles PVP hit diagnostics for troubleshooting Dark Night and Final Fight combat.
-- `/sg pvpstatus`
-  - Shows current mode, phase, world PVP, combat flags, gamemodes, and participant state.
-- `/sg pvpon`
-  - Forces the game world PVP flag on and reports whether Bukkit accepted the value.
 - `/sg vote yes`
   - Votes yes during an active vote.
 - `/sg vote no`
@@ -192,6 +189,7 @@ Permissions used:
 - `squidgame.start`
 - `squidgame.mode`
   - Also used by `/sg gb <0-10>`.
+- `squidgame.heal`
 
 ### `src/main/java/fun/arman/commands/ModeCommand.java`
 
@@ -233,6 +231,14 @@ Responsibilities:
 
 - Allows eliminated spectators to spectate an alive player during Red Light Green Light.
 - Delegates actual validation/teleporting to `PluginManager.spectatePlayer()`.
+
+### `src/main/java/fun/arman/commands/HealCommand.java`
+
+Executor for `/heal [player]`.
+
+- Heals the sender when no target is provided.
+- Heals a named online player when a target is provided.
+- Requires `squidgame.heal`.
 
 ## Features
 
@@ -317,9 +323,18 @@ Responsibilities:
 - Builds/removes the starting barrier.
 - Alternates red/green light phases.
 - Eliminates players who move during red light.
+- Allows camera movement during Red Light by default through `red-light-green-light.allow-camera-move`.
+- Applies a configurable Red Light stop grace through `red-light-green-light.red-light-grace-enabled` and `red-light-green-light.red-light-grace-seconds`.
+- Shows a locked slot-1 wool indicator: green wool during Green Light and red wool during Red Light.
+- Swaps the doll head display through saved structure templates:
+  - `minecraft:doll_head_1` during Green Light.
+  - `minecraft:doll_head_2` during Red Light.
+- Redraws the blackboard alive counter as a two-digit seven-segment block display.
+- Gives lagging players short Speed boosts during Green Light as a catch-up mechanic.
 - Freezes players who finish.
+- Auto-finishes the last alive unfinished player if everyone else is eliminated.
 - Ends immediately when all participants have either finished or been eliminated.
-- Sends eliminated players to Survival mode at spawn with inventory and armor cleared.
+- Sends eliminated players to Spectator mode in the Rest Room with inventory and armor cleared.
 - Handles rejoin during active RLGL.
 - Sends round results to `PluginManager.handleRedLightGreenLightComplete()`.
 
@@ -328,6 +343,10 @@ Important coordinates:
 - Start: `59.5 92 18.5`
 - Finish zone: X `162-170`, Y `90-95`, Z `5-37`
 - Barrier plane: X `64`, Y `92-113`, Z `5-37`
+- Doll head replacement area: `164 103 23` to `167 103 19`
+- Blackboard alive counter area: `46 94 -25` to `33 88 -25`
+- Blackboard tens digit: `43 93 -25` to `41 89 -25`
+- Blackboard ones digit: `39 93 -25` to `36 89 -25`
 
 ### `src/main/java/fun/arman/features/glassbridge/GlassBridgeMode.java`
 
@@ -351,7 +370,7 @@ Responsibilities:
 - Plays lightning/effects when a participant is eliminated or dies during the mode.
 - Handles rejoin during active Glass Bridge:
   - Alive players return to their previous Glass Bridge location when possible.
-  - Eliminated players return to spawn in Survival mode with inventory and armor cleared.
+  - Eliminated players return to the Rest Room in Spectator mode with inventory and armor cleared.
   - Completed players return to the Rest Room.
 - Reports completion back to `PluginManager.handleGlassBridgeComplete()`.
 
@@ -417,6 +436,12 @@ Current setting:
 
 - `server-name`: displayed as the tab header.
 - `server-ip`: displayed on the scoreboard and tab footer.
+- `auto-start.enabled`: enables the lobby auto-start flow.
+- `auto-start.min-players`: player count required to start the auto-start countdown.
+- `auto-start.countdown-seconds`: join window before the game locks and starts.
+- `red-light-green-light.allow-camera-move`: controls whether Red Light camera movement is allowed.
+- `red-light-green-light.red-light-grace-enabled`: toggles the Red Light stop grace.
+- `red-light-green-light.red-light-grace-seconds`: grace window duration; default `1.2`.
 - `glass-bridge-final-safe-survivors`: controls when Glass Bridge unsafe glass turns off.
   - Default: `2`
   - `0`: disabled; everyone must pass on their own.
@@ -434,8 +459,8 @@ Current code does not actively load this file.
 
 ## Current Game Flow
 
-1. Admin runs `/sg start`.
-2. Game locks joins to only current players.
+1. Admin runs `/sg start`, or auto-start begins when the configured player count is reached.
+2. Game locks joins to only current players after the manual start or auto-start join window.
 3. 15 second countdown.
 4. Players teleport to Rest Room.
 5. System rules are announced.
@@ -448,40 +473,46 @@ Current code does not actively load this file.
     - Players are sent to spawn.
     - Game unlocks.
 12. If vote yes wins:
-    - Dark Night PVP sequence starts.
-13. Dark Night:
-    - Players receive bread and stick.
-    - PVP is enabled for 60 seconds.
-    - Darkness effect is applied.
-    - Deaths are counted.
-14. After Dark Night:
-    - PVP is disabled.
-    - Results are announced.
-    - Players lose hunger, sticks are removed, bread is given.
-15. Shape Cutting Honeycomb starts after the next countdown.
-16. Honeycomb:
-    - Players memorize a fresh random pattern each round.
+    - Shape Cutting Honeycomb starts after the next countdown.
+13. Honeycomb:
+    - Players are evenly assigned Circle, Triangle, Star, or Umbrella.
+    - Players memorize their assigned shape.
+    - The Honeycomb GUI uses 54 slots, with shape/chance status in slot 53.
+    - Sweaty hands slightly shake player aim during the timer.
     - Players recreate it in a GUI.
     - More than 3 mistakes eliminates the player.
     - Timeout eliminates unfinished players.
-    - Eliminated players are sent to Survival mode at spawn with inventory and armor cleared.
-17. Survivors return to Rest Room.
-18. Vote GUI asks whether to continue to the next game.
-19. If the post-honeycomb vote yes wins:
-    - Players lose hunger and receive bread.
+    - Eliminated players are sent to Spectator mode in the Rest Room with inventory and armor cleared.
+14. Survivors return to Rest Room.
+15. Vote GUI asks whether to continue to the next game.
+16. If the post-honeycomb vote yes wins:
+    - Dark Night PVP sequence starts.
+17. Dark Night:
+    - Players receive bread and stick.
+    - PVP is enabled for 60 seconds.
+    - Darkness and blindness effects are applied.
+    - Low-health fighters receive short Regeneration I pulses.
+    - Night Hunter zombies and scary ambient sounds run during the fight.
+    - Deaths are counted.
+    - With only one active player, the Night Fight still starts for testing instead of instantly ending.
+18. After Dark Night:
+    - PVP is disabled.
+    - Results are announced.
+    - Players lose hunger, sticks are removed, bread is given.
     - A 20 second countdown starts.
     - Glass Bridge starts.
-20. Glass Bridge:
+19. Glass Bridge:
     - Players choose between left/right glass each row.
     - Players receive Night Vision and Jump Boost II.
     - Wrong glass breaks and eliminates the player.
-    - When the configured final-safe survivor count is reached, all glass becomes safe.
+    - When the configured final-safe survivor count is reached, all glass becomes safe silently.
+    - If a final-safe player falls, the remaining alive bridge players are sent to Rest Room.
     - Players who reach the finish are marked complete.
-21. Glass Bridge survivors return to Rest Room.
-22. Survivors receive an enchanted golden apple.
-23. World time is set to night and survivors see `Please sleep to continue`.
-24. When day arrives, the morning dialogue runs and leads into the final game.
-25. Final Fight:
+20. Glass Bridge survivors return to Rest Room.
+21. Survivors receive an enchanted golden apple.
+22. World time is set to night and survivors see `Please sleep to continue`.
+23. When day arrives, the morning dialogue runs and leads into the final game.
+24. Final Fight:
     - Starts 11 seconds after the morning dialogue says the game will continue.
     - Finalist 1 teleports to `85.5 92 20.5`, facing east.
     - Finalist 2 teleports to `101.5 92 20.5`, facing west.

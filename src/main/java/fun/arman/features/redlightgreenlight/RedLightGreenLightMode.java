@@ -22,10 +22,14 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitTask;
 
 public class RedLightGreenLightMode implements Listener {
@@ -34,10 +38,26 @@ public class RedLightGreenLightMode implements Listener {
     private static final int START_Z = 18;
     private static final int COUNTDOWN_SECONDS = 10;
     private static final int GAME_SECONDS = 150;
+    private static final int DOLL_MIN_X = 164;
+    private static final int DOLL_MAX_X = 167;
+    private static final int DOLL_Y = 103;
+    private static final int DOLL_MIN_Z = 19;
+    private static final int DOLL_MAX_Z = 23;
+    private static final String DOLL_GREEN_STRUCTURE = "minecraft:doll_head_1";
+    private static final String DOLL_RED_STRUCTURE = "minecraft:doll_head_2";
+    private static final int BLACKBOARD_Z = -25;
+    private static final int BLACKBOARD_MIN_Y = 89;
+    private static final int BLACKBOARD_MAX_Y = 93;
+    private static final Material BLACKBOARD_BACKGROUND = Material.BLACK_CONCRETE;
+    private static final Material BLACKBOARD_SEGMENT = Material.WHITE_CONCRETE;
+    private static final String ALLOW_CAMERA_MOVE_PATH = "red-light-green-light.allow-camera-move";
+    private static final String RED_LIGHT_GRACE_ENABLED_PATH = "red-light-green-light.red-light-grace-enabled";
+    private static final String RED_LIGHT_GRACE_SECONDS_PATH = "red-light-green-light.red-light-grace-seconds";
 
     private final JavaPlugin plugin;
     private final Map<Location, BlockData> barrierBlocks = new HashMap<Location, BlockData>();
     private final Map<UUID, Location> frozenPlayers = new HashMap<UUID, Location>();
+    private final Map<UUID, Location> redLightGraceLocations = new HashMap<UUID, Location>();
     private final Map<UUID, Location> disconnectedAlivePlayers = new HashMap<UUID, Location>();
     private final Set<UUID> participants = new HashSet<UUID>();
     private final Set<UUID> finishedPlayers = new HashSet<UUID>();
@@ -46,8 +66,10 @@ public class RedLightGreenLightMode implements Listener {
     private BukkitTask gameTask;
     private boolean active;
     private boolean redLight;
+    private boolean redLightGraceActive;
     private int secondsLeft;
     private int phaseSecondsLeft;
+    private String currentDollStructure;
 
     public RedLightGreenLightMode(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -75,13 +97,17 @@ public class RedLightGreenLightMode implements Listener {
         stop();
         active = true;
         redLight = false;
+        currentDollStructure = null;
         participants.clear();
         finishedPlayers.clear();
         eliminatedPlayers.clear();
         disconnectedAlivePlayers.clear();
         frozenPlayers.clear();
+        redLightGraceLocations.clear();
+        redLightGraceActive = false;
 
         buildBarrier(world);
+        updateDollHead(world);
         for (Player player : Bukkit.getOnlinePlayers()) {
             if (playerIds != null && !playerIds.contains(player.getUniqueId())) {
                 continue;
@@ -89,6 +115,7 @@ public class RedLightGreenLightMode implements Listener {
 
             participants.add(player.getUniqueId());
             player.setGameMode(GameMode.ADVENTURE);
+            updateLightIndicator(player);
             if (teleportToRedLightGreenLight) {
                 player.teleport(getStartLocation(world));
                 player.sendMessage(Utils.colorize("&c[SYSTEM] &fPlayers must move forward only when \"&eGreen Light&f\" is called and stop completely when \"&cRed Light&f\" is announced."));
@@ -98,6 +125,7 @@ public class RedLightGreenLightMode implements Listener {
             Utils.sendTitle(player, "&d&lRed Light Green Light", "&fStarting soon...", 5, 30, 5);
         }
 
+        updateBlackboardAliveCounter(world);
         startCountdown(!teleportToRedLightGreenLight);
     }
 
@@ -106,11 +134,15 @@ public class RedLightGreenLightMode implements Listener {
         removeBarrier();
         active = false;
         redLight = false;
+        currentDollStructure = null;
         participants.clear();
         finishedPlayers.clear();
         eliminatedPlayers.clear();
         disconnectedAlivePlayers.clear();
         frozenPlayers.clear();
+        redLightGraceLocations.clear();
+        redLightGraceActive = false;
+        clearLightIndicators();
     }
 
     public boolean handleJoin(Player player) {
@@ -121,7 +153,7 @@ public class RedLightGreenLightMode implements Listener {
         UUID uuid = player.getUniqueId();
         if (eliminatedPlayers.contains(uuid)) {
             eliminatedPlayers.add(player.getUniqueId());
-            makeSpectator(player, "You rejoined as spectator.");
+            makeSpectator(player, "You rejoined after being eliminated.");
             return true;
         }
 
@@ -177,8 +209,33 @@ public class RedLightGreenLightMode implements Listener {
             return;
         }
 
-        if (redLight && changedPosition(event.getFrom(), event.getTo())) {
+        if (redLight && changedPosition(event.getFrom(), event.getTo()) && !redLightGraceActive) {
             eliminate(player);
+            return;
+        }
+
+        if (redLight && !allowsCameraMove() && changedCamera(event.getFrom(), event.getTo())) {
+            event.setTo(event.getFrom());
+        }
+    }
+
+    @EventHandler
+    public void onDrop(PlayerDropItemEvent event) {
+        if (!active || !participants.contains(event.getPlayer().getUniqueId()) || !isLightIndicator(event.getItemDrop().getItemStack())) {
+            return;
+        }
+
+        event.setCancelled(true);
+    }
+
+    @EventHandler
+    public void onInventoryClick(InventoryClickEvent event) {
+        if (!active || !(event.getWhoClicked() instanceof Player) || !participants.contains(event.getWhoClicked().getUniqueId())) {
+            return;
+        }
+
+        if (event.getHotbarButton() == 0 || isLightIndicator(event.getCurrentItem())) {
+            event.setCancelled(true);
         }
     }
 
@@ -214,13 +271,13 @@ public class RedLightGreenLightMode implements Listener {
             return;
         }
 
-        event.setRespawnLocation(GameWorldFeature.getGameSpawn(world));
+        event.setRespawnLocation(GameWorldFeature.getRestRoomSpawn(world));
         Bukkit.getScheduler().runTaskLater(plugin, new Runnable() {
             @Override
             public void run() {
                 Player player = event.getPlayer();
                 if (player.isOnline()) {
-                    clearAndSendToSpawn(player);
+                    clearAndSendToRestRoomSpectator(player);
                 }
             }
         }, 1L);
@@ -268,6 +325,7 @@ public class RedLightGreenLightMode implements Listener {
                 }
 
                 playAmbientSound();
+                applyCatchUpBoosts();
                 if (!redLight && phaseSecondsLeft <= 3) {
                     playGreenToRedTick();
                 }
@@ -286,10 +344,16 @@ public class RedLightGreenLightMode implements Listener {
         if (redLight) {
             showAll("&c&lRED LIGHT", "&fDo not move!");
             playPhaseSound(Sound.ENTITY_LIGHTNING_BOLT_THUNDER, 0.75F, 0.45F);
+            startRedLightGrace();
         } else {
+            redLightGraceActive = false;
+            redLightGraceLocations.clear();
             showAll("&a&lGREEN LIGHT", "&fRun!");
             playPhaseSound(Sound.BLOCK_NOTE_BLOCK_PLING, 0.8F, 1.8F);
         }
+
+        updateDollHead(Bukkit.getWorld(GameWorldFeature.WORLD_NAME));
+        updateLightIndicators();
     }
 
     private void syncPhase(Player player) {
@@ -297,6 +361,7 @@ public class RedLightGreenLightMode implements Listener {
         String subtitle = redLight ? "&fDo not move!" : "&fRun!";
         Utils.sendTitle(player, title, subtitle, 5, 30, 5);
         Utils.sendActionBar(player, "&eTime: &f" + secondsLeft + "s");
+        updateLightIndicator(player);
     }
 
     private void finish(Player player) {
@@ -316,9 +381,38 @@ public class RedLightGreenLightMode implements Listener {
     }
 
     private void checkRoundComplete() {
+        if (active && getRemainingUnfinishedPlayers() == 1) {
+            Player survivor = getLastUnfinishedPlayer();
+            if (survivor != null) {
+                finish(survivor);
+                return;
+            }
+        }
+
         if (active && finishedPlayers.size() + eliminatedPlayers.size() >= participants.size()) {
             finishRound();
         }
+    }
+
+    private int getRemainingUnfinishedPlayers() {
+        int remaining = 0;
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (isAlive(player)) {
+                remaining++;
+            }
+        }
+
+        return remaining;
+    }
+
+    private Player getLastUnfinishedPlayer() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (isAlive(player)) {
+                return player;
+            }
+        }
+
+        return null;
     }
 
     private void finishRound() {
@@ -358,6 +452,7 @@ public class RedLightGreenLightMode implements Listener {
             }
 
             player.setGameMode(GameMode.ADVENTURE);
+            clearLightIndicator(player);
             player.teleport(restRoom);
         }
     }
@@ -385,6 +480,7 @@ public class RedLightGreenLightMode implements Listener {
         Location start = getStartLocation(world);
         for (Player player : Bukkit.getOnlinePlayers()) {
             if (participants.contains(player.getUniqueId()) && !eliminatedPlayers.contains(player.getUniqueId()) && player.getGameMode() != GameMode.SPECTATOR) {
+                updateLightIndicator(player);
                 player.teleport(start);
             }
         }
@@ -428,6 +524,62 @@ public class RedLightGreenLightMode implements Listener {
         }
 
         return from.getX() != to.getX() || from.getY() != to.getY() || from.getZ() != to.getZ();
+    }
+
+    private boolean changedCamera(Location from, Location to) {
+        return to != null && (from.getYaw() != to.getYaw() || from.getPitch() != to.getPitch());
+    }
+
+    private boolean allowsCameraMove() {
+        return plugin.getConfig().getBoolean(ALLOW_CAMERA_MOVE_PATH, true);
+    }
+
+    private boolean isRedLightGraceEnabled() {
+        return plugin.getConfig().getBoolean(RED_LIGHT_GRACE_ENABLED_PATH, true);
+    }
+
+    private long getRedLightGraceTicks() {
+        double seconds = plugin.getConfig().getDouble(RED_LIGHT_GRACE_SECONDS_PATH, 1.2D);
+        return Math.max(1L, Math.round(seconds * 20.0D));
+    }
+
+    private void startRedLightGrace() {
+        redLightGraceLocations.clear();
+        if (!isRedLightGraceEnabled()) {
+            redLightGraceActive = false;
+            return;
+        }
+
+        redLightGraceActive = true;
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (isAlive(player)) {
+                redLightGraceLocations.put(player.getUniqueId(), player.getLocation().clone());
+                Utils.sendActionBar(player, "&cRed Light &7| &fStop now!");
+            }
+        }
+
+        Bukkit.getScheduler().runTaskLater(plugin, new Runnable() {
+            @Override
+            public void run() {
+                finishRedLightGrace();
+            }
+        }, getRedLightGraceTicks());
+    }
+
+    private void finishRedLightGrace() {
+        if (!active || !redLight || !redLightGraceActive) {
+            return;
+        }
+
+        redLightGraceActive = false;
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            Location start = redLightGraceLocations.get(player.getUniqueId());
+            if (start != null && isAlive(player) && changedPosition(start, player.getLocation())) {
+                eliminate(player);
+            }
+        }
+
+        redLightGraceLocations.clear();
     }
 
     private boolean isInFinishZone(Location location) {
@@ -491,9 +643,40 @@ public class RedLightGreenLightMode implements Listener {
     }
 
     private void showTimer() {
+        updateBlackboardAliveCounter(Bukkit.getWorld(GameWorldFeature.WORLD_NAME));
         for (Player player : Bukkit.getOnlinePlayers()) {
             String phase = redLight ? "&cRED LIGHT" : "&aGREEN LIGHT";
+            if (redLightGraceActive) {
+                phase = "&cSTOP!";
+            }
             Utils.sendActionBar(player, "&eTime: &f" + secondsLeft + "s &7| &fAlive: &a" + getAliveCount() + " &7| " + phase);
+        }
+    }
+
+    private void applyCatchUpBoosts() {
+        if (redLight) {
+            return;
+        }
+
+        double averageX = 0.0D;
+        int alive = 0;
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (isAlive(player)) {
+                averageX += player.getLocation().getX();
+                alive++;
+            }
+        }
+
+        if (alive <= 1) {
+            return;
+        }
+
+        averageX /= alive;
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (isAlive(player) && player.getLocation().getX() + 8.0D < averageX) {
+                player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 45, 0, false, false, true));
+                Utils.sendActionBar(player, "&aCatch-up boost &7| &fKeep moving.");
+            }
         }
     }
 
@@ -541,7 +724,7 @@ public class RedLightGreenLightMode implements Listener {
         }
 
         if (eliminatedPlayers.contains(player.getUniqueId()) || player.getGameMode() == GameMode.SPECTATOR) {
-            return "Spectator";
+            return "Eliminated";
         }
 
         return "Alive";
@@ -569,6 +752,91 @@ public class RedLightGreenLightMode implements Listener {
             && player.getGameMode() != GameMode.SPECTATOR;
     }
 
+    private void updateDollHead(World world) {
+        if (world == null) {
+            return;
+        }
+
+        String structure = redLight ? DOLL_RED_STRUCTURE : DOLL_GREEN_STRUCTURE;
+        if (structure.equals(currentDollStructure)) {
+            return;
+        }
+
+        clearCuboid(world, DOLL_MIN_X, DOLL_Y, DOLL_MIN_Z, DOLL_MAX_X, DOLL_Y, DOLL_MAX_Z, Material.AIR);
+        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "place template " + structure + " " + DOLL_MIN_X + " " + DOLL_Y + " " + DOLL_MIN_Z);
+        currentDollStructure = structure;
+    }
+
+    private void updateBlackboardAliveCounter(World world) {
+        if (world == null) {
+            return;
+        }
+
+        int alive = Math.max(0, Math.min(99, getAliveCount()));
+        String text = String.format("%02d", alive);
+        drawSevenSegmentDigit(world, 41, 43, BLACKBOARD_MIN_Y, BLACKBOARD_MAX_Y, BLACKBOARD_Z, text.charAt(0) - '0');
+        drawSevenSegmentDigit(world, 36, 39, BLACKBOARD_MIN_Y, BLACKBOARD_MAX_Y, BLACKBOARD_Z, text.charAt(1) - '0');
+    }
+
+    private void drawSevenSegmentDigit(World world, int minX, int maxX, int minY, int maxY, int z, int digit) {
+        clearCuboid(world, minX, minY, z, maxX, maxY, z, BLACKBOARD_BACKGROUND);
+        boolean[] segments = getDigitSegments(digit);
+        int midY = (minY + maxY) / 2;
+
+        drawSegment(world, minX, maxX, maxY, maxY, z, segments[0]);
+        drawSegment(world, maxX, maxX, midY, maxY, z, segments[1]);
+        drawSegment(world, maxX, maxX, minY, midY, z, segments[2]);
+        drawSegment(world, minX, maxX, minY, minY, z, segments[3]);
+        drawSegment(world, minX, minX, minY, midY, z, segments[4]);
+        drawSegment(world, minX, minX, midY, maxY, z, segments[5]);
+        drawSegment(world, minX, maxX, midY, midY, z, segments[6]);
+    }
+
+    private boolean[] getDigitSegments(int digit) {
+        switch (digit) {
+            case 0:
+                return new boolean[] {true, true, true, true, true, true, false};
+            case 1:
+                return new boolean[] {false, true, true, false, false, false, false};
+            case 2:
+                return new boolean[] {true, true, false, true, true, false, true};
+            case 3:
+                return new boolean[] {true, true, true, true, false, false, true};
+            case 4:
+                return new boolean[] {false, true, true, false, false, true, true};
+            case 5:
+                return new boolean[] {true, false, true, true, false, true, true};
+            case 6:
+                return new boolean[] {true, false, true, true, true, true, true};
+            case 7:
+                return new boolean[] {true, true, true, false, false, false, false};
+            case 8:
+                return new boolean[] {true, true, true, true, true, true, true};
+            case 9:
+                return new boolean[] {true, true, true, true, false, true, true};
+            default:
+                return new boolean[] {false, false, false, false, false, false, false};
+        }
+    }
+
+    private void drawSegment(World world, int minX, int maxX, int minY, int maxY, int z, boolean enabled) {
+        if (!enabled) {
+            return;
+        }
+
+        clearCuboid(world, minX, minY, z, maxX, maxY, z, BLACKBOARD_SEGMENT);
+    }
+
+    private void clearCuboid(World world, int x1, int y1, int z1, int x2, int y2, int z2, Material material) {
+        for (int x = Math.min(x1, x2); x <= Math.max(x1, x2); x++) {
+            for (int y = Math.min(y1, y2); y <= Math.max(y1, y2); y++) {
+                for (int z = Math.min(z1, z2); z <= Math.max(z1, z2); z++) {
+                    world.getBlockAt(x, y, z).setType(material, false);
+                }
+            }
+        }
+    }
+
     private int getAliveCount() {
         int alive = 0;
         for (Player player : Bukkit.getOnlinePlayers()) {
@@ -581,16 +849,53 @@ public class RedLightGreenLightMode implements Listener {
     }
 
     private void makeSpectator(Player player, String reason) {
-        clearAndSendToSpawn(player);
+        clearAndSendToRestRoomSpectator(player);
         Utils.sendTitle(player, "&c&lELIMINATED", "&f" + reason, 10, 50, 10);
         Utils.sendActionBar(player, "&cEliminated");
     }
 
-    private void clearAndSendToSpawn(Player player) {
-        player.setGameMode(GameMode.SURVIVAL);
+    private void clearAndSendToRestRoomSpectator(Player player) {
+        clearLightIndicator(player);
         player.getInventory().clear();
         player.getInventory().setArmorContents(null);
-        teleportToSpawn(player);
+        teleportToRestRoom(player);
+        player.setGameMode(GameMode.SPECTATOR);
+    }
+
+    private void updateLightIndicators() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (participants.contains(player.getUniqueId()) && !eliminatedPlayers.contains(player.getUniqueId())) {
+                updateLightIndicator(player);
+            }
+        }
+    }
+
+    private void updateLightIndicator(Player player) {
+        if (player == null || !player.isOnline() || !participants.contains(player.getUniqueId())) {
+            return;
+        }
+
+        player.getInventory().setItem(0, new org.bukkit.inventory.ItemStack(redLight ? Material.RED_WOOL : Material.GREEN_WOOL, 1));
+    }
+
+    private void clearLightIndicators() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            clearLightIndicator(player);
+        }
+    }
+
+    private void clearLightIndicator(Player player) {
+        if (player == null || !player.isOnline()) {
+            return;
+        }
+
+        if (isLightIndicator(player.getInventory().getItem(0))) {
+            player.getInventory().setItem(0, null);
+        }
+    }
+
+    private boolean isLightIndicator(org.bukkit.inventory.ItemStack item) {
+        return item != null && (item.getType() == Material.RED_WOOL || item.getType() == Material.GREEN_WOOL);
     }
 
     private void playEliminationEffect(Location location) {

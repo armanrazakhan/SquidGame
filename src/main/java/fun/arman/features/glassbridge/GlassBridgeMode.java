@@ -116,7 +116,7 @@ public class GlassBridgeMode implements Listener {
         }
 
         if (eliminatedPlayers.contains(player.getUniqueId())) {
-            makeSpectator(player, "You rejoined as a spectator.");
+            makeSpectator(player, "You rejoined after being eliminated.");
             return true;
         }
 
@@ -165,6 +165,7 @@ public class GlassBridgeMode implements Listener {
         updateFinalSafeRule();
         if (finalSafe && isFallRegion(location)) {
             completeAndSendToRestRoom(player);
+            completeRemainingFinalSafePlayersToRestRoom();
             return;
         }
 
@@ -183,7 +184,6 @@ public class GlassBridgeMode implements Listener {
         }
 
         if (finalSafe) {
-            Utils.sendActionBar(player, "&aFinal safe rule: all glass is safe.");
             return;
         }
 
@@ -217,6 +217,10 @@ public class GlassBridgeMode implements Listener {
                     makeSpectator(player, "You stepped on the wrong glass.");
                 }
 
+                if (finalSafe && getAliveCount() <= 1) {
+                    completeRemainingFinalSafePlayersToRestRoom();
+                }
+
                 checkFinished();
             }
         }, 12L);
@@ -237,6 +241,7 @@ public class GlassBridgeMode implements Listener {
         if (finalSafe && event.getCause() == EntityDamageEvent.DamageCause.VOID) {
             event.setCancelled(true);
             completeAndSendToRestRoom(player);
+            completeRemainingFinalSafePlayersToRestRoom();
         }
     }
 
@@ -265,7 +270,7 @@ public class GlassBridgeMode implements Listener {
             return;
         }
 
-        event.setRespawnLocation(GameWorldFeature.getGameSpawn(world));
+        event.setRespawnLocation(GameWorldFeature.getRestRoomSpawn(world));
         Bukkit.getScheduler().runTaskLater(plugin, new Runnable() {
             @Override
             public void run() {
@@ -286,7 +291,7 @@ public class GlassBridgeMode implements Listener {
             return "Waiting";
         }
 
-        return finalSafe ? "Final Safe" : "Choose Glass";
+        return "Choose Glass";
     }
 
     public String getFormattedTimeLeft() {
@@ -307,11 +312,11 @@ public class GlassBridgeMode implements Listener {
         }
 
         if (eliminatedPlayers.contains(player.getUniqueId()) || player.getGameMode() == GameMode.SPECTATOR) {
-            return "Spectator";
+            return "Eliminated";
         }
 
         if (participants.contains(player.getUniqueId())) {
-            return finalSafe ? "Final Safe" : "Alive";
+            return "Alive";
         }
 
         return "Waiting";
@@ -354,6 +359,14 @@ public class GlassBridgeMode implements Listener {
         teleportToRestRoom(player);
     }
 
+    private void completeRemainingFinalSafePlayersToRestRoom() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (isAliveParticipant(player)) {
+                completeAndSendToRestRoom(player);
+            }
+        }
+    }
+
     private void eliminate(Player player, String reason) {
         if (eliminatedPlayers.contains(player.getUniqueId())) {
             return;
@@ -387,7 +400,6 @@ public class GlassBridgeMode implements Listener {
         int threshold = PluginManager.getInstance().getGlassBridgeFinalSafeSurvivors();
         if (!finalSafe && threshold > 0 && getAliveCount() <= threshold) {
             finalSafe = true;
-            sendParticipantsMessage("&c[SYSTEM] &fOnly " + threshold + " players remain. All glass is now safe.");
         }
     }
 
@@ -497,19 +509,19 @@ public class GlassBridgeMode implements Listener {
     }
 
     private void makeSpectator(Player player, String reason) {
-        clearAndSendToSpawn(player);
+        clearAndSendToRestRoomSpectator(player);
         Utils.sendTitle(player, "&c&lELIMINATED", "&f" + reason, 10, 50, 10);
     }
 
-    private void clearAndSendToSpawn(Player player) {
+    private void clearAndSendToRestRoomSpectator(Player player) {
         World world = Bukkit.getWorld(GameWorldFeature.WORLD_NAME);
-        player.setGameMode(GameMode.SURVIVAL);
         clearBridgeEffects(player);
         player.getInventory().clear();
         player.getInventory().setArmorContents(null);
         if (world != null) {
-            player.teleport(GameWorldFeature.getGameSpawn(world));
+            player.teleport(GameWorldFeature.getRestRoomSpawn(world));
         }
+        player.setGameMode(GameMode.SPECTATOR);
     }
 
     private void teleportToRestRoom(Player player) {
