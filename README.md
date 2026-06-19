@@ -3,7 +3,7 @@
 A Paper Minecraft plugin that runs a full Squid Game inspired minigame flow with player IDs, hidden nametags, custom scoreboards, voting, multiple game modes, and a final spear fight.
 
 ## Features
-
+ 
 - Player ID system with numbered nametags.
 - Vanilla nametags hidden during play.
 - Sidebar scoreboard with mode, phase, timer, status, alive count, region, ping, and server IP.
